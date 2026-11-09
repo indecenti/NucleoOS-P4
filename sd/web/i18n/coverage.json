@@ -26,7 +26,7 @@
     "zh": 100
   },
   "surfaces": 42,
-  "totalKeys": 4397,
+  "totalKeys": 4398,
   "namespaces": {
     "agent": 161,
     "anima": 193,
@@ -58,7 +58,7 @@
     "radio": 56,
     "recorder": 107,
     "recycle-bin": 20,
-    "settings": 582,
+    "settings": 583,
     "shell": 456,
     "spreadsheet": 303,
     "ssh": 70,

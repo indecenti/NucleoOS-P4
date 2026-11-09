@@ -204,11 +204,11 @@
  ],
  "apps_dir": "apps",
  "base": "/",
- "bytes": 31914578,
+ "bytes": 32005973,
  "caps_row": {
   "since": "1.2.118"
  },
- "commit": "e9ac00dc38920c15a04b5234b4de35a1d82d7194",
+ "commit": "59606b1823569d49782109ca8938e8012fad43de",
  "edition": "p4",
  "externals": [
   {
@@ -527,7 +527,7 @@
  "format": 1,
  "generator": "nucleo-webos tools/build.py",
  "gz_twins": 672,
- "hash": "02cb1d5b5c699f4d3669c9737b2840482b383c780730600fac83fdc3f51f1100",
+ "hash": "ed0af6e6c01b42238483c50643b18e8ce008121e65f6c6926d56c11b6ce138c1",
  "left_out": [
   {
    "id": "cast",
@@ -617,8 +617,8 @@
  },
  "profile_sha256": "1f68b9fa5f458ece4c6aeffe3cd99bde79ecbc24e72a2dac7c8ecd87041c85cc",
  "shell": {
-  "cache": "nucleo-shell-v166-817bf59cb1b1",
-  "hash": "817bf59cb1b1"
+  "cache": "nucleo-shell-v166-b07c2b1707c6",
+  "hash": "b07c2b1707c6"
  },
  "shell_dir": "",
  "uncommitted_files": 0,
