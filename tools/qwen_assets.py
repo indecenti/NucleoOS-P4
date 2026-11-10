@@ -27,7 +27,10 @@ import urllib.request
 
 from PIL import Image
 
-HOST = os.environ.get("COMFY", "http://127.0.0.1:8188")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gpu_lock  # noqa: E402  one job at a time, inside VRAM (see gpu_lock.py)
+
+HOST =os.environ.get("COMFY", "http://127.0.0.1:8188")
 UNET = "qwen_image_2.1-Q8_0.gguf"
 CLIP = "qwen3vl_8b_fp8_scaled.safetensors"
 VAE = "qwen_image_2.1_vae_bf16.safetensors"
@@ -86,6 +89,14 @@ def _generate(prompt, w, h, seed, loras, turbo, steps, cfg, neg):
     steps = steps or (6 if turbo else 25)
     cfg = cfg if cfg is not None else 1.0
     seed = seed if seed is not None else random.randint(1, 2 ** 31)
+    gpu_lock.check_size(w, h)
+    global UNET
+    UNET = gpu_lock.unet(lambda p: json.loads(_get(p)), UNET)
+    with gpu_lock.lock():
+        return _send_and_wait(prompt, w, h, seed, loras, steps, cfg, neg)
+
+
+def _send_and_wait(prompt, w, h, seed, loras, steps, cfg, neg):
     pid = _post("/prompt", {"prompt": graph(prompt, w, h, seed, loras, steps, cfg, neg)})["prompt_id"]
     t0 = time.time()
     while True:

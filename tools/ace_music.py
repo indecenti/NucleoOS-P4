@@ -55,6 +55,14 @@ def graph(tags, seconds, bpm, key, seed):
 
 
 def generate(tags, seconds, bpm, key, seed=None, tries=3):
+    """One track, sent and awaited holding the shared GPU lock (gpu_lock.py: one job at a time)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gpu_lock
+    with gpu_lock.lock():
+        return _generate(tags, seconds, bpm, key, seed, tries)
+
+
+def _generate(tags, seconds, bpm, key, seed, tries):
     seed = seed if seed is not None else random.randint(1, 2 ** 31)
     for attempt in range(tries):
         pid = _post("/prompt", {"prompt": graph(tags, seconds, bpm, key, seed)})["prompt_id"]
