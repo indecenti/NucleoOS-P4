@@ -161,4 +161,42 @@ void json_escape(char *out, size_t n, const char *src) {
     out[o] = '\0';
 }
 
+void etag_fnv(const unsigned char *p, size_t len, char *out, size_t n) {
+    if (!n) return;
+    unsigned long h = 2166136261u;                       // FNV-1a, 32-bit (unsigned long is 32 on the P4)
+    for (size_t i = 0; i < len; i++) h = ((h ^ p[i]) * 16777619u) & 0xffffffffu;
+    snprintf(out, n, "\"%08lx\"", h);
+}
+
+void etag_stat(unsigned long size, unsigned long mtime, unsigned long gen, char *out, size_t n) {
+    if (!n) return;
+    snprintf(out, n, "\"s%lx-%lx-%lx\"", size & 0xffffffffu, mtime & 0xffffffffu, gen & 0xffffffffu);
+}
+
+bool etag_match(const char *inm, const char *etag) {
+    if (!inm || !etag || etag[0] != '"') return false;
+    const size_t el = strlen(etag);
+    if (el < 2 || etag[el - 1] != '"') return false;
+    const char *p = inm;
+    for (;;) {
+        while (*p == ' ' || *p == '	' || *p == ',') p++;
+        if (!*p) return false;
+        if (*p == '*') {                                 // "*": any current representation
+            const char *q = p + 1;
+            while (*q == ' ' || *q == '	') q++;
+            if (!*q || *q == ',') return true;
+            return false;
+        }
+        if (p[0] == 'W' && p[1] == '/') p += 2;          // weak comparison: the W/ prefix doesn't count
+        if (*p != '"') return false;                     // not an entity tag: malformed list
+        const char *q = strchr(p + 1, '"');
+        if (!q) return false;
+        const size_t tl = (size_t)(q - p) + 1;           // the tag with both quotes
+        if (tl == el && !memcmp(p, etag, el)) return true;
+        p = q + 1;
+        while (*p == ' ' || *p == '	') p++;
+        if (*p && *p != ',') return false;
+    }
+}
+
 }  // namespace nv_web_util

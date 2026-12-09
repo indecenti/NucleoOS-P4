@@ -83,5 +83,40 @@ int main() {
     CHECK(!strcmp(mime_for("/a/B.HTML"), "text/html; charset=utf-8"));
     CHECK(!strcmp(mime_for("noext"), "application/octet-stream"));
 
+    // --- HTTP validators (ETag / If-None-Match): a reload of the web OS gets 304s for what it holds
+    char t[40];
+    etag_fnv((const unsigned char *)"", 0, t, sizeof t);        CHECK(!strcmp(t, "\"811c9dc5\""));   // FNV-1a offset basis
+    etag_fnv((const unsigned char *)"a", 1, t, sizeof t);       CHECK(!strcmp(t, "\"e40c292c\""));   // published vector
+    etag_fnv((const unsigned char *)"foobar", 6, t, sizeof t);  CHECK(!strcmp(t, "\"bf9cf968\""));
+    char t2[40];
+    etag_fnv((const unsigned char *)"foobaR", 6, t2, sizeof t2); CHECK(strcmp(t, t2));              // one byte changes it
+    etag_fnv((const unsigned char *)"a", 1, t2, 4);              CHECK(strlen(t2) == 3);             // truncates, terminated
+    etag_stat(0x12345, 0x6780, 0xabc, t, sizeof t);              CHECK(!strcmp(t, "\"s12345-6780-abc\""));
+    etag_stat(0xffffffffu, 0xffffffffu, 0xffffffffu, t, sizeof t);
+    CHECK(!strcmp(t, "\"sffffffff-ffffffff-ffffffff\"") && strlen(t) == 29);                         // the longest fits 40
+    char t3[40];
+    etag_stat(0x12345, 0x6780, 0xabe, t3, sizeof t3);           CHECK(strcmp(t3, "\"s12345-6780-abc\""));   // new generation
+
+    const char *E = "\"e40c292c\"";
+    CHECK(etag_match("\"e40c292c\"", E));
+    CHECK(etag_match("W/\"e40c292c\"", E));                     // weak comparison
+    CHECK(etag_match("\"aaaaaaaa\", \"e40c292c\"", E));         // a list
+    CHECK(etag_match("\"aaaaaaaa\",W/\"e40c292c\" ", E));
+    CHECK(etag_match("*", E));
+    CHECK(etag_match(" * ", E));
+    CHECK(!etag_match("", E));
+    CHECK(!etag_match("\"e40c292\"", E));                       // a prefix is not the tag
+    CHECK(!etag_match("\"xe40c292c\"", E));                     // nor is a tag that contains it
+    CHECK(!etag_match("\"e40c292c", E));                        // unterminated
+    CHECK(!etag_match("e40c292c", E));                          // unquoted
+    CHECK(!etag_match("\"aaaaaaaa\" junk, \"e40c292c\"", E));   // malformed list: no match, send it whole
+    CHECK(!etag_match("*x", E));
+    CHECK(!etag_match("w/\"e40c292c\"", E));                    // the prefix is case-sensitive
+    CHECK(!etag_match(nullptr, E));
+    CHECK(!etag_match("\"e40c292c\"", nullptr));
+    CHECK(!etag_match("\"\"", "\""));                           // a bogus tag of ours never matches
+    CHECK(etag_match("\"s12345-6780-abc\"", "\"s12345-6780-abc\""));
+    CHECK(!etag_match("\"s12345-6780-abc\"", "\"s12345-6780-abe\""));
+
     return TEST_DONE("web");
 }

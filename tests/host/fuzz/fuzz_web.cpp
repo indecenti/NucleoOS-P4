@@ -55,6 +55,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     char logical[256];
     url_decode(q.c_str(), logical, sizeof logical);
 
+    // If-None-Match from the LAN: any header must parse without reading past it, and only our exact
+    // tag (or "*") may make a file look fresh to the server
+    static const char kTag[] = "\"0123abcd\"";
+    if (etag_match(q.c_str(), kTag) && !strstr(q.c_str(), "0123abcd") && !strchr(q.c_str(), '*')) abort();
+
     char phys[320];
     if (map_fs(logical, phys, sizeof phys)) {
         bool invalid = false;

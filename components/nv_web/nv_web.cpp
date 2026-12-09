@@ -19,6 +19,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "freertos/queue.h"
 #include "esp_http_server.h"
 #include "esp_heap_caps.h"
 #include "esp_intr_alloc.h"   // /api/intr: esp_intr_dump
@@ -27,6 +28,7 @@
 #include "esp_app_desc.h"
 #include "esp_netif.h"
 #include "esp_system.h"
+#include "esp_random.h"
 #include "mdns.h"
 
 #include "nv_log.h"
@@ -175,6 +177,125 @@ esp_err_t stream_file(httpd_req_t *req, const char *phys, const char *mime, bool
     return ESP_OK;
 }
 
+// ---------------------------------------------------------------- offload lanes
+//
+// esp_http_server runs every handler on its one task: a 4 MB download, a slow upload or a 45 s ANIMA
+// turn used to hold every other request (the web desktop froze behind it). A long request is handed
+// to a worker instead (httpd_req_async_handler_begin: the socket stays out of the server's select()
+// until the worker completes it) and the server task goes back to the other connections.
+// Two lanes, one worker each, so one kind of wait never queues behind the other:
+//   IO = downloads, uploads, big static files: SD card and sockets only, so a PSRAM stack;
+//   AI = ANIMA turns, the model relay, the model list, the Wi-Fi scan: these read the key vault and
+//        the Wi-Fi driver (flash/NVS), so an internal stack like the server task's own (8 KB).
+// The worker runs the same handler again from the top on the request's copy: a handler offloads
+// before it sets any response header (headers set earlier ride along in the copy) and checks
+// in_offload() so the second run does the work. A lane holds at most kLaneDepth requests (one
+// running, the rest waiting): an async socket is never LRU-purged, so they are capped well below
+// max_open_sockets; past the cap, or with no memory for a worker, the request runs inline as before.
+enum : int { LANE_IO = 0, LANE_AI = 1, LANE_COUNT };
+constexpr size_t kOffloadBytes = 256u * 1024;   // smaller transfers end before a worker would matter
+constexpr int    kLaneDepth    = 2;
+
+using Handler = esp_err_t (*)(httpd_req_t *);
+
+struct OffloadJob { httpd_req_t *req; Handler fn; };
+struct Lane {
+    const char   *name;
+    uint32_t      stack;
+    bool          psram;
+    QueueHandle_t q;
+    TaskHandle_t  task;
+    bool          serial;     // its handlers share statics: an inline overflow waits for the worker
+    SemaphoreHandle_t mu;     // held while a serial lane's handler runs (worker or inline)
+    volatile int  held;       // requests handed to this lane and not completed yet
+    uint32_t      done, inline_runs;
+};
+// The ANIMA routes format into shared statics (s_fmt_*, s_aq_*) and the relay owns one job slot: they
+// were safe because httpd ran them one at a time, and the AI lane keeps it that way.
+Lane s_lanes[LANE_COUNT] = {
+    {"web_io", 8192, true,  nullptr, nullptr, false, nullptr, 0, 0, 0},
+    {"web_ai", 8192, false, nullptr, nullptr, true,  nullptr, 0, 0, 0},
+};
+volatile bool s_inline_run = false;   // the server task is running a would-be offload inline
+
+// True on a lane worker, and on the server task while it runs a request inline that it could not
+// offload: either way the handler does the work now instead of offloading again.
+bool in_offload(void) {
+    const TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    for (const Lane &l : s_lanes) if (l.task && l.task == me) return true;
+    return s_inline_run;
+}
+
+void lane_worker(void *arg) {
+    Lane &l = *static_cast<Lane *>(arg);
+    OffloadJob j;
+    for (;;) {
+        xQueueReceive(l.q, &j, portMAX_DELAY);
+        if (l.mu) xSemaphoreTake(l.mu, portMAX_DELAY);
+        const esp_err_t r = j.fn(j.req);
+        if (l.mu) xSemaphoreGive(l.mu);
+        // ESP_FAIL from a handler means "close the connection" (httpd does it for inline requests)
+        const httpd_handle_t srv = j.req->handle;
+        const int fd = httpd_req_to_sockfd(j.req);
+        httpd_req_async_handler_complete(j.req);
+        if (r != ESP_OK) httpd_sess_trigger_close(srv, fd);
+        __atomic_sub_fetch(&l.held, 1, __ATOMIC_RELEASE);
+        l.done++;
+    }
+}
+
+// Lazily: a board whose browser never downloads anything big spends nothing on the IO lane.
+bool lane_ready(Lane &l) {
+    if (l.task) return true;
+    if (l.serial && !l.mu) l.mu = xSemaphoreCreateMutex();
+    if (l.serial && !l.mu) return false;
+    if (!l.q) l.q = xQueueCreate(kLaneDepth, sizeof(OffloadJob));
+    if (!l.q) return false;
+    const BaseType_t ok = l.psram
+        ? xTaskCreateWithCaps(lane_worker, l.name, l.stack, &l, 5, &l.task, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+        : xTaskCreate(lane_worker, l.name, l.stack, &l, 5, &l.task);
+    if (ok != pdPASS) { l.task = nullptr; return false; }
+    return true;
+}
+
+esp_err_t run_inline(Lane &l, httpd_req_t *req, Handler fn) {
+    l.inline_runs++;
+    if (l.mu) xSemaphoreTake(l.mu, portMAX_DELAY);   // the old one-at-a-time, only when the lane is full
+    s_inline_run = true;
+    const esp_err_t r = fn(req);
+    s_inline_run = false;
+    if (l.mu) xSemaphoreGive(l.mu);
+    return r;
+}
+
+// Hand `req` to `lane`'s worker, which calls fn(req) again; returns at once. Server task only.
+esp_err_t offload(httpd_req_t *req, Handler fn, int lane) {
+    Lane &l = s_lanes[lane];
+    // Only this task adds to the queue, so the room checked here is still there at xQueueSend: once
+    // async_handler_begin has taken the request (and its unread body) the inline path is closed.
+    if (__atomic_load_n(&l.held, __ATOMIC_ACQUIRE) >= kLaneDepth || !lane_ready(l)) return run_inline(l, req, fn);
+    httpd_req_t *copy = nullptr;
+    if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) return run_inline(l, req, fn);
+    __atomic_add_fetch(&l.held, 1, __ATOMIC_ACQ_REL);
+    OffloadJob j{copy, fn};
+    if (xQueueSend(l.q, &j, 0) != pdTRUE) {   // cannot happen (room checked above); never leak the socket
+        __atomic_sub_fetch(&l.held, 1, __ATOMIC_RELEASE);
+        httpd_resp_send_err(copy, HTTPD_500_INTERNAL_SERVER_ERROR, "busy");
+        httpd_req_async_handler_complete(copy);
+    }
+    return ESP_OK;
+}
+
+// Validator generation of SD-served files: a boot nonce, bumped whenever this server rewrites the web
+// tree (web/put, a content pack). FAT keeps mtimes at 2 s and a board without network time writes
+// every file at the same date, so size+mtime alone could call an edited file of the same size fresh.
+uint32_t s_sd_gen = 0;
+uint32_t sd_gen(void) {
+    if (!s_sd_gen) s_sd_gen = esp_random() | 1u;
+    return s_sd_gen;
+}
+void sd_gen_bump(void) { s_sd_gen = sd_gen() + 2; }
+
 // ---------------------------------------------------------------- PSRAM asset cache
 //
 // The P4 has ~30 MB free PSRAM; the whole web tree is ~5 MB. So at boot we slurp every file under
@@ -190,7 +311,26 @@ struct CachedFile {
     size_t      len;
     const char *mime;       // static string
     bool        gz;         // data is gzip-encoded (serve with Content-Encoding: gzip)
+    char        etag[16];   // "\"<fnv32>\"": a reload that still has the file gets a body-less 304
 };
+
+// The validator of a cached file: FNV-1a over its bytes, quoted (nv_web_util, host-tested).
+void etag_of(const uint8_t *p, size_t n, char *out, size_t cap) { nv_web_util::etag_fnv(p, n, out, cap); }
+
+// True when the browser already holds this version (If-None-Match carries our ETag). A header too
+// long for the buffer reads as no match: the file is sent whole, never wrongly skipped.
+bool etag_fresh(httpd_req_t *req, const char *etag) {
+    char inm[160];
+    return httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof inm) == ESP_OK &&
+           nv_web_util::etag_match(inm, etag);
+}
+
+esp_err_t send_not_modified(httpd_req_t *req, const char *etag) {
+    httpd_resp_set_status(req, "304 Not Modified");
+    httpd_resp_set_hdr(req, "ETag", etag);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    return httpd_resp_send(req, nullptr, 0);
+}
 
 CachedFile *s_cache = nullptr;
 int         s_cache_n = 0;
@@ -233,7 +373,10 @@ void cache_put(const char *url, uint8_t *data, size_t len, bool gz) {
         return;
     }
     if (ex) {
-        if (gz || !ex->gz) { s_cache_bytes = s_cache_bytes - ex->len + len; free(ex->data); ex->data = data; ex->len = len; ex->gz = gz; ex->mime = mime_for(url); }
+        if (gz || !ex->gz) {
+            s_cache_bytes = s_cache_bytes - ex->len + len; free(ex->data); ex->data = data; ex->len = len; ex->gz = gz; ex->mime = mime_for(url);
+            etag_of(data, len, ex->etag, sizeof ex->etag);
+        }
         else free(data);         // don't downgrade a cached gz with a non-gz
         return;
     }
@@ -246,6 +389,7 @@ void cache_put(const char *url, uint8_t *data, size_t len, bool gz) {
     CachedFile &c = s_cache[s_cache_n++];
     snprintf(c.url, sizeof c.url, "%s", url);
     c.data = data; c.len = len; c.gz = gz; c.mime = mime_for(url);
+    etag_of(data, len, c.etag, sizeof c.etag);
     s_cache_bytes += len;
 }
 
@@ -329,7 +473,9 @@ void cache_rebuild_task(void *) {
 
 // nv_content listener: the web folder was swapped for a new web companion.
 void on_content(const char *dest, const char *name, bool before) {
-    if (before || !name || !dest || strcmp(dest, "web") || s_cache_off) return;
+    if (before || !name || !dest || strcmp(dest, "web")) return;
+    sd_gen_bump();   // every SD-served validator changes: the browser takes the new files
+    if (s_cache_off) return;
     s_cache_off = true;
     if (xTaskCreateWithCaps(cache_rebuild_task, "webcache", 4096, nullptr, 2, nullptr, MALLOC_CAP_SPIRAM) != pdPASS)
         NV_LOGW(TAG, "web cache stays off until the next boot");
@@ -361,7 +507,8 @@ constexpr char kWebMissingPage[] =
     "catch(e){s.textContent=String(e)}}</script></body></html>";
 
 esp_err_t h_static(httpd_req_t *req) {
-    sec_headers(req);
+    const bool second = in_offload();   // the worker's run of a request offloaded below: headers already set
+    if (!second) sec_headers(req);
     char uri[600];
     char raw[600];
     snprintf(raw, sizeof raw, "%s", req->uri);
@@ -375,17 +522,22 @@ esp_err_t h_static(httpd_req_t *req) {
     else snprintf(key, sizeof key, "%s", uri);
     const bool accept_gz = client_accepts_gzip(req);
 
-    // Cache lookup — try the path, then the path as a directory (+ "/index.html").
-    CachedFile *c = cache_find(key);
-    if (!c) {
+    // Cache lookup — try the path, then the path as a directory (+ "/index.html"). Not on a worker:
+    // only SD-served files get there, and the cache belongs to the server task (web/put rewrites it).
+    CachedFile *c = second ? nullptr : cache_find(key);
+    if (!c && !second) {
         char alt[620];
         size_t kl = strlen(key);
         snprintf(alt, sizeof alt, "%s%s", key, (kl && key[kl - 1] == '/') ? "index.html" : "/index.html");
         c = cache_find(alt);
     }
     if (c && !(c->gz && !accept_gz)) {   // serve from RAM (unless it's gz-only and client won't take gz)
+        // no-cache = the browser asks every time; with the ETag a file it still has costs a 304 and no
+        // body (the web desktop's ~1.3 MB of shell and apps on every load, at ~150 KB/s on this link).
+        if (etag_fresh(req, c->etag)) return send_not_modified(req, c->etag);
         httpd_resp_set_type(req, c->mime);
         httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+        httpd_resp_set_hdr(req, "ETag", c->etag);
         if (c->gz) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
         return httpd_resp_send(req, (const char *)c->data, c->len);
     }
@@ -399,13 +551,26 @@ esp_err_t h_static(httpd_req_t *req) {
         snprintf(phys + l, sizeof phys - l, "%s", phys[l - 1] == '/' ? "index.html" : "/index.html");
     }
     const char *mime = mime_for(phys);
-    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
-    if (accept_gz) {
-        char gz[648];
-        snprintf(gz, sizeof gz, "%s.gz", phys);
-        struct stat gs{};
-        if (stat(gz, &gs) == 0 && S_ISREG(gs.st_mode)) return stream_file(req, gz, mime, true);
+    // The file that will be sent: the gz twin when the client takes it.
+    char gz[648];
+    struct stat gs{};
+    snprintf(gz, sizeof gz, "%s.gz", phys);
+    const bool use_gz = accept_gz && stat(gz, &gs) == 0 && S_ISREG(gs.st_mode);
+    struct stat fs{};
+    if (use_gz) fs = gs;
+    else if (stat(phys, &fs) != 0) fs = {};
+    // SD-served files (wallpapers, models, vendor libraries, .wasm) get a validator from size, time
+    // and the tree's generation (sd_gen), and the big ones go to a worker so they don't hold the other
+    // requests (httpd keeps the etag pointer: the response goes out before this frame ends).
+    char etag[40] = "";
+    if (S_ISREG(fs.st_mode)) {
+        nv_web_util::etag_stat((unsigned long)fs.st_size, (unsigned long)fs.st_mtime, sd_gen(), etag, sizeof etag);
+        if (etag_fresh(req, etag)) return send_not_modified(req, etag);
+        if ((size_t)fs.st_size > kOffloadBytes && !second) return offload(req, h_static, LANE_IO);
+        httpd_resp_set_hdr(req, "ETag", etag);
     }
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    if (use_gz) return stream_file(req, gz, mime, true);
     if (stream_file(req, phys, mime, false) == ESP_FAIL) {
         // No web companion on the card (a board flashed from the web, a new SD): the start page says
         // what is going on and how to get it, instead of a bare 404.
@@ -948,8 +1113,6 @@ esp_err_t send_unauthorized(httpd_req_t *req) {
     return httpd_resp_send(req, "{\"error\":\"unauthorized\",\"pair\":\"/api/pair\"}", HTTPD_RESP_USE_STRLEN);
 }
 
-using Handler = esp_err_t (*)(httpd_req_t *);
-
 // ---------------------------------------------------------------- request hardening
 // Sent with every response. Literals only: httpd keeps the pointers until the response goes out.
 void sec_headers(httpd_req_t *req) {
@@ -1379,6 +1542,7 @@ static constexpr int kJobWaitMs = 45000;
 // POST /api/anima/query?text=... — the native ANIMA engine answers over REST (the web companion
 // asks the DEVICE brain instead of its browser WASM twin).
 esp_err_t h_anima_query(httpd_req_t *req) {
+    if (!in_offload()) return offload(req, h_anima_query, LANE_AI);   // waits for ANIMA / the network: off the server task
     char text[256];
     if (!query_param(req, "text", text, sizeof text)) return ESP_OK;
     char lang[4] = "en";
@@ -1394,6 +1558,7 @@ esp_err_t h_anima_query(httpd_req_t *req) {
 // Cardputer: STRING action/tier + trace + resolved reply. Without it every device-side copilot
 // turn 404'd into "I can't reach the ANIMA engine".
 esp_err_t h_anima_get(httpd_req_t *req) {
+    if (!in_offload()) return offload(req, h_anima_get, LANE_AI);   // waits for ANIMA / the network: off the server task
     char q[256];
     if (!query_param(req, "q", q, sizeof q)) return ESP_OK;
     char lang[4] = "en";
@@ -1413,6 +1578,7 @@ esp_err_t h_anima_get(httpd_req_t *req) {
 // (offline/no key). Not finished within wait_ms (default 3 s, max 45 s): {"pending":true,"job":N},
 // then GET /api/anima/job?id=N until it is done — the agent keeps working meanwhile.
 esp_err_t h_anima_chat(httpd_req_t *req) {
+    if (!in_offload()) return offload(req, h_anima_chat, LANE_AI);   // waits for ANIMA / the network: off the server task
     size_t len = 0;
     char *body = recv_body(req, 8192, &len);   // q up to 3 KB arrives JSON-escaped (worst ~2x)
     if (!body) return ESP_OK;
@@ -1453,6 +1619,7 @@ esp_err_t h_anima_chat(httpd_req_t *req) {
 // default 1.5 s, max 3 s, then "pending" again): short, so the one web server task stays free for
 // every other route meanwhile. 404 once a newer turn has replaced it.
 esp_err_t h_anima_job(httpd_req_t *req) {
+    if (!in_offload()) return offload(req, h_anima_job, LANE_AI);   // waits for ANIMA / the network: off the server task
     char id[16] = "", w[8] = "";
     query_param_opt(req, "id", id, sizeof id);
     query_param_opt(req, "wait_ms", w, sizeof w);
@@ -1850,6 +2017,7 @@ esp_err_t h_anima_net(httpd_req_t *req) {
 // (Ollama / LM Studio / llama.cpp list what they have pulled), or {"ok":false,"why":"..."}. Runs the
 // request on the ANIMA worker under the spine gate, like a query (TLS / long frames stay off httpd).
 esp_err_t h_anima_models(httpd_req_t *req) {
+    if (!in_offload()) return offload(req, h_anima_models, LANE_AI);   // waits for ANIMA / the network: off the server task
     char lang[4] = "it";
     query_param_opt(req, "lang", lang, sizeof lang);
     NV_PSRAM_BSS static char list[2048], out[2400];
@@ -2026,6 +2194,7 @@ static esp_err_t relay_fail(httpd_req_t *req, const char *status, const char *ms
 }
 
 esp_err_t h_llm(httpd_req_t *req) {
+    if (!in_offload()) return offload(req, h_llm, LANE_AI);   // waits for ANIMA / the network: off the server task
     NV_PSRAM_BSS static char url[512];
     if (!query_param(req, "url", url, sizeof url)) return ESP_OK;
     if (!llm_host_allowed(url)) return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "host not allowed");
@@ -2365,6 +2534,7 @@ esp_err_t h_web_put(httpd_req_t *req) {
         }
     }
     cache_put(url, buf, len, gz);
+    sd_gen_bump();   // SD-served files' validators: this one may have changed without changing size or time
 
     // A web changed on the device: the content service never replaces it with the store's on its own
     // (Settings > Content can, when the owner asks).
@@ -2482,6 +2652,7 @@ esp_err_t h_clip_post(httpd_req_t *req) {
 
 // GET /api/wifi/scan — trigger a scan, wait briefly for results, return the AP list.
 esp_err_t h_wifi_scan(httpd_req_t *req) {
+    if (!in_offload()) return offload(req, h_wifi_scan, LANE_AI);   // waits for ANIMA / the network: off the server task
     nv_wifi_start_scan();
     uint32_t g0 = nv_wifi_scan_generation();
     const int64_t t0 = esp_timer_get_time();
@@ -2652,6 +2823,7 @@ esp_err_t h_fs_read(httpd_req_t *req) {
         return r;
     }
     const uint64_t size = (uint64_t)(uint32_t)st.st_size;   // off_t is 32-bit here; FAT32 files reach 4 GB
+    if (size > kOffloadBytes && !in_offload()) return offload(req, h_fs_read, LANE_IO);   // a download
 
     uint64_t first = 0, last = size ? size - 1 : 0;
     bool partial = false;
@@ -2762,6 +2934,7 @@ esp_err_t h_fs_write(httpd_req_t *req) {
         return ok ? httpd_resp_sendstr(req, "ok")
                   : httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "write failed");
     }
+    if (req->content_len > kOffloadBytes && !in_offload()) return offload(req, h_fs_write, LANE_IO);   // an upload
     // Collect the body in a cache-aligned 64 KB buffer and write it in whole blocks through an
     // unbuffered FILE: the SD driver then DMAs straight from it. 2 KB stdio writes from a stack
     // buffer went one 512-byte sector per command through a bounce buffer (~0.3 MB/s).

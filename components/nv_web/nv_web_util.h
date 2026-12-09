@@ -40,6 +40,17 @@ bool json_str(const char *body, const char *key, char *out, size_t n);
 // Escape a string for embedding inside JSON double quotes (handles " \ and control chars).
 void json_escape(char *out, size_t n, const char *src);
 
+// HTTP validators. A file the browser still holds costs a body-less 304 on a reload instead of the
+// whole file again (pages are sent Cache-Control: no-cache, so the browser always asks).
+// The ETag of bytes in RAM: FNV-1a 32-bit, quoted ("\"811c9dc5\""); out needs 11 bytes.
+void etag_fnv(const unsigned char *p, size_t len, char *out, size_t n);
+// The ETag of a file served from the card: size, modification time, and a generation the server
+// changes whenever it rewrites the tree ("\"s<size>-<mtime>-<gen>\"", hex; at most 29 bytes).
+void etag_stat(unsigned long size, unsigned long mtime, unsigned long gen, char *out, size_t n);
+// If-None-Match against our (strong, quoted) ETag, by the weak comparison RFC 9110 13.1.2 asks for:
+// a comma-separated list of entity tags, each maybe W/-prefixed, or "*". Anything malformed = no match.
+bool etag_match(const char *if_none_match, const char *etag);
+
 }  // namespace nv_web_util
 
 // Provided by nv_hal (nv_usb_storage.h) on the device and by a stub in the host tests.
