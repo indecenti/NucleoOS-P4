@@ -1522,7 +1522,10 @@ int parse_catalog(const char *body, nv_store_entry_t *out, int cap = NV_STORE_MA
         e->engine   = jstr(it, "engine", "")[0] != '\0';
         e->has_doc  = jbool(it, "doc");
         e->console  = jbool(it, "console");
-        e->data     = !strcmp(jstr(it, "kind", ""), "data");
+        // a data pack this firmware can install; a newer level stays a row with "abi": 99 ("needs a newer OS")
+        const int dlvl = nv_store_pkg::data_kind_level(jstr(it, "kind", ""));
+        e->data     = dlvl >= 1 && dlvl <= nv_store_pkg::kDataLevel;
+        if (dlvl > nv_store_pkg::kDataLevel) e->abi = 0xFFFF;   // never installed as an app, whatever "abi" says
         const uint32_t nf = ju32(it, "files", 0);
         e->files    = (uint16_t)(nf > (uint32_t)kMaxFiles ? kMaxFiles : nf);
         e->perms    = 0;
@@ -2889,6 +2892,29 @@ void nv_appstore_content_sweep(uint32_t max_age_s, const char *const *keep) {
     closedir(st);
 }
 
+// Another installed pack (not `except_id`) lists <dest>/<name> too: two VoxelSpace worlds share a sky,
+// two dictionaries a licence. Uninstalling one of them must leave the file to the other.
+static bool data_name_shared(const char *dest, const char *name, const char *except_id,
+                             char (*names)[nv_store_pkg::kDataNameMax]) {
+    DIR *d = opendir(kPacksDir);
+    if (!d) return false;
+    bool shared = false;
+    char other[32], odest[24];
+    while (!shared) {
+        struct dirent *e = readdir(d);
+        if (!e) break;
+        const size_t l = strlen(e->d_name);
+        if (l <= 5 || l - 5 >= sizeof other || strcmp(e->d_name + l - 5, ".pack")) continue;
+        memcpy(other, e->d_name, l - 5);
+        other[l - 5] = 0;
+        if (!strcmp(other, except_id)) continue;
+        const int n = data_record_read(other, nullptr, 0, odest, sizeof odest, names, nv_store_pkg::kDataMax);
+        for (int i = 0; i < n && !shared; i++) shared = !strcmp(odest, dest) && !strcmp(names[i], name);
+    }
+    closedir(d);
+    return shared;
+}
+
 bool nv_appstore_data_uninstall(const char *id) {
     if (!id_ok(id) || busy()) return false;
     char dest[24];
@@ -2901,13 +2927,21 @@ bool nv_appstore_data_uninstall(const char *id) {
     bool dest_ok = false;                                        // the record is ours, but check anyway
     for (int i = 0; nv_store_pkg::kDataDests[i]; i++) dest_ok |= !strcmp(dest, nv_store_pkg::kDataDests[i]);
     char p[192];
+    char (*scratch)[nv_store_pkg::kDataNameMax] =
+        (char (*)[nv_store_pkg::kDataNameMax])heap_caps_malloc(nv_store_pkg::kDataMax * nv_store_pkg::kDataNameMax,
+                                                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     for (int i = 0; dest_ok && i < n; i++) {
         if (strchr(names[i], '/') || !strcmp(names[i], "..")) continue;
+        if (scratch && data_name_shared(dest, names[i], id, scratch)) {
+            NV_LOGI(TAG, "data: %s/%s kept, another pack uses it", dest, names[i]);
+            continue;
+        }
         snprintf(p, sizeof p, "%s/%s/%s", kDataDir, dest, names[i]);
         unlink(p);
         snprintf(p, sizeof p, "%s/%s/%s.part", kDataDir, dest, names[i]);
         unlink(p);
     }
+    free(scratch);
     free(names);
     snprintf(p, sizeof p, "%s/%s.pack", kPacksDir, id);
     const bool ok = unlink(p) == 0;

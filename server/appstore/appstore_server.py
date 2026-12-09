@@ -497,13 +497,25 @@ def load_data_packs():
     return load_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data_packs.json"), {}).get("packs", [])
 
 
+# Mirror of store_sign.DATA_DEST_LEVEL for a server without tools/ on its path (store_sign is optional here).
+_DATA_DEST_LEVEL = {"anima/kb": 1, "anima": 1, "voxel": 2}
+
+
+def data_kind(dest):
+    """Catalog "kind" of a data pack: "data" (level 1) or "data<N>". An unknown dest is a level no
+    firmware has yet: every device shows the row as "needs a newer OS"."""
+    level = (store_sign.DATA_DEST_LEVEL if store_sign else _DATA_DEST_LEVEL).get(dest, 99)
+    return "data" if level == 1 else "data%d" % level
+
+
 def data_rows(lang, cat_name, history):
     """Catalog rows "kind":"data" (device: nv_appstore installs them from data/<id>/pack.sig)."""
     rows = []
     for p in load_data_packs():
         size = sum(int(f["size"]) for f in p.get("files", []))
         row = {
-            "id": p["id"], "kind": "data", "version": str(p["version"]),
+            # "data" or "data<N>": the data level the pack's dest needs (store_sign.DATA_DEST_LEVEL)
+            "id": p["id"], "kind": data_kind(p["dest"]), "version": str(p["version"]),
             "name": latin1(pick_lang(p.get("names"), lang) or p["id"]),
             "author": latin1(p.get("author", "")),
             "description": short_desc(pick_lang(p.get("descriptions"), lang) or "", DESC_MAX),
@@ -623,8 +635,9 @@ def build_catalog(lang="en", region="", api=2, public=False):
             apps[-1]["subcategory"] = subcategory
             apps[-1]["subcategory_name"] = sub_name.get((category, subcategory), subcategory.title())
 
-    # ANIMA's knowledge packs (kind "data"). "abi": 99 makes a firmware without data packs show "needs a
-    # newer OS" instead of trying to install them as an app; a firmware with them ignores abi for data rows.
+    # Data packs (kind "data": ANIMA's knowledge; "data2": VoxelSpace worlds...). "abi": 99 makes a firmware
+    # without data packs show "needs a newer OS" instead of trying to install them as an app; a firmware with
+    # them ignores abi for the data rows of its level, and reads a higher level's "data<N>" as such an app.
     if api >= 3:
         apps.extend(data_rows(lang, cat_name, history))
 

@@ -131,8 +131,23 @@ bool parse(const char *t, size_t len, Package *out) {
     }
 }
 
-const char *const kDataDests[] = { "anima/kb", "anima", nullptr };
+// "voxel": VoxelSpaceNG worlds and skies (.vsw / .vss, 8 MB and more) that the apps' own img/snd/models
+// assets can't carry (4 MB a file); vs_open looks there when the app's data/ folder has no copy.
+const char *const kDataDests[] = { "anima/kb", "anima", "voxel", nullptr };
 const char *const kContentDests[] = { "web", "data/anima", "data/anima/kb", "data/tts", "nucleos/drivers", nullptr };
+
+int data_kind_level(const char *k) {
+    if (!k || strncmp(k, "data", 4)) return 0;
+    k += 4;
+    if (!*k) return 1;
+    if (*k < '1' || *k > '9') return 0;                      // "data0", "data02": not canonical
+    int n = 0;
+    for (int i = 0; k[i]; i++) {
+        if (k[i] < '0' || k[i] > '9' || i >= 2) return 0;
+        n = n * 10 + (k[i] - '0');
+    }
+    return n >= 2 ? n : 0;                                   // "data1" is spelled "data"
+}
 
 namespace {
 constexpr char kDataDomain[]   = "nucleoos-data-v1";

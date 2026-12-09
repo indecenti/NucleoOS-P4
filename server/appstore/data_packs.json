@@ -1,5 +1,5 @@
 {
-  "_comment": "Written by tools/kb/publish.py. Store rows kind=data (ANIMA knowledge packs).",
+  "_comment": "Store rows kind=data: wiki-* by tools/kb/publish.py, dict-* by tools/dicts/gen_dicts.py publish, voxel-* (kind data2) by tools/voxel/publish.py.",
   "packs": [
     {
       "id": "wiki-it-top",
@@ -430,6 +430,45 @@
         }
       ],
       "tag": "dict-2026.10"
+    },
+    {
+      "id": "voxel-alps",
+      "version": "1.0",
+      "dest": "voxel",
+      "category": "games",
+      "author": "NucleoOS",
+      "license": "PolyForm-Noncommercial-1.0.0",
+      "source": "https://github.com/indecenti/NucleoOS-P4",
+      "names": {
+        "it": "Mondo VoxelSpace: Alpi",
+        "en": "VoxelSpace world: Alps",
+        "es": "Mundo VoxelSpace: Alpes",
+        "fr": "Monde VoxelSpace : Alpes",
+        "de": "VoxelSpace-Welt: Alpen"
+      },
+      "descriptions": {
+        "it": "Le Alpi di VoxelSpace NG e Sky Ranger: valli, laghi e vette su 2048x2048 celle, con il cielo di giorno. Serve a giocare a quelle due app. 8 MB sulla SD.",
+        "en": "The Alps of VoxelSpace NG and Sky Ranger: valleys, lakes and peaks over 2048x2048 cells, with the daytime sky. Needed to play those two apps. 8 MB on the SD.",
+        "es": "Los Alpes de VoxelSpace NG y Sky Ranger: valles, lagos y cumbres en 2048x2048 celdas, con el cielo de día. Necesario para jugar a esas dos apps. 8 MB en la SD.",
+        "fr": "Les Alpes de VoxelSpace NG et Sky Ranger : vallées, lacs et sommets sur 2048x2048 cases, avec le ciel de jour. Nécessaire pour jouer à ces deux apps. 8 Mo sur la carte SD.",
+        "de": "Die Alpen von VoxelSpace NG und Sky Ranger: Täler, Seen und Gipfel auf 2048x2048 Zellen, mit dem Taghimmel. Nötig, um diese beiden Apps zu spielen. 8 MB auf der SD-Karte."
+      },
+      "featured": false,
+      "files": [
+        {
+          "name": "alps.vsw",
+          "size": 8421664,
+          "sha256": "66fa88f5ce48b0f08b114803ad1538c1240d5c9f5b758d4de83d7d8f4f035c91",
+          "url": "https://github.com/indecenti/nucleoos-p4-store/releases/download/voxel-2026.12/alps.vsw"
+        },
+        {
+          "name": "day.vss",
+          "size": 458768,
+          "sha256": "66103e90fc7b3e7c4e3fbd9e77093623a0b6a2f3a4eff236b74b76873405dbdf",
+          "url": "https://github.com/indecenti/nucleoos-p4-store/releases/download/voxel-2026.12/day.vss"
+        }
+      ],
+      "tag": "voxel-2026.12"
     }
   ]
 }

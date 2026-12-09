@@ -113,7 +113,7 @@ def anima_index(cat, main, lang):
     "does": {"it": "...", "en": "..."}}} to say what it is useful for in words people use."""
     rows = []
     for a in main["apps"]:
-        if a.get("kind") in ("library", "data"):
+        if a.get("kind") == "library" or str(a.get("kind", "")).startswith("data"):   # data, data2...
             continue
         man = srv.read_manifest(srv.app_dir_for(a["id"])) or {}
         hint = man.get("anima") or {}

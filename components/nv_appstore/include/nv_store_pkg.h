@@ -79,6 +79,17 @@ constexpr int      kDataUrlMax  = 256;                       // incl. NUL: https
 constexpr uint64_t kDataFileMax = 0xFFFFFFFFull;             // per file (all its parts): FAT32's limit
 extern const char *const kDataDests[];                       // allowed <dest>, nullptr-terminated
 
+// A data pack whose <dest> came after the first data-pack firmware must stay away from the firmwares that
+// don't know that dest: they would download its pack.sig, refuse it, and report a bad signature. So the
+// catalog row says which data level it needs in its "kind": "data" = level 1 (anima/kb, anima), "data2" =
+// level 2 (+ voxel), ... A firmware with data packs but an older level reads "data2" as an unknown kind,
+// that is an app with "abi": 99 (what every data row carries), and shows "needs a newer OS" without
+// trying it. Raise kDataLevel with every new dest and put the dest in store_sign.py DATA_DEST_LEVEL.
+constexpr int kDataLevel = 2;
+// The data level a catalog row's "kind" asks for: 1 for "data", N for "data<N>" (2..99), 0 for anything
+// else (an app, a library, "data0", "data02", "datax").
+int data_kind_level(const char *kind);
+
 // ---- system content (content/<id>/pack.sig, "nucleoos-data-v2") -------------------------------------
 //
 //     nucleoos-data-v2

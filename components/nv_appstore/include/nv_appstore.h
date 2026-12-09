@@ -84,7 +84,8 @@ typedef struct {
     bool     engine;     // ABI v14 "engine": runs another package's module, ships none itself
     bool     has_doc;    // "doc": the store serves a guide at {store url}/docs/<id>.html
     bool     console;    // "console": terminal program (no window, runs in the Terminal)
-    bool     data;       // "kind":"data": a data pack (ANIMA knowledge), files under /sdcard/data, no app
+    bool     data;       // "kind":"data"/"data<N>" this firmware's level knows (nv_store_pkg kDataLevel): a data
+                         // pack (ANIMA knowledge, VoxelSpace worlds), files under /sdcard/data, no app
     uint8_t  n_deps;     // "requires": system components or packages, minimum versions
     struct { char id[32]; char version[12]; } deps[NV_STORE_DEPS_MAX];
     uint16_t files;      // asset files offered in apps/<id>/files.json (img/ snd/ models/)
@@ -228,7 +229,10 @@ bool nv_appstore_variant_set(const char *id, const char *variant);
 // sha256, size and URL (any https host: GitHub release assets); the files are downloaded with resume
 // (a .part survives a lost connection or a reboot), checked against the signed hashes and only then put
 // in place under /sdcard/data/<dest>/. /sdcard/data/packs/<id>.pack records what was installed.
-// Uninstall a data pack (deletes its files and the record). False when it is not installed or the SD fails.
+// A row "data<N>" of a higher level than this firmware's is not a data pack here: it keeps "abi": 99 and
+// shows as "needs a newer OS" (its dest would be refused).
+// Uninstall a data pack (deletes its files and the record; a file another installed pack lists in the same
+// dest stays). False when it is not installed or the SD fails.
 bool nv_appstore_data_uninstall(const char *id);
 // Called on the worker task after a data pack was installed or removed, with its destination ("anima/kb"):
 // ANIMA rescans its knowledge packs. One hook; nullptr to clear.

@@ -444,8 +444,8 @@ void run(void)
 
     sin_init();
     if (nv_gfx_set_rotation(1) != 1 || vs_open("vsng:alps", "vsng:day") < 0) {
-        nv_log(3, "vsfly: needs ABI 20 firmware and the VoxelSpace NG app (world files)");
-        while (nv_gfx_present()) { nv_gfx_clear(C565(60, 0, 0)); if (nv_gfx_back()) break; }
+        nv_log(3, "vsfly: no world: alps.vsw + day.vss in vsng's data/ or /sdcard/data/voxel (store pack voxel-alps)");
+        vs_no_world_screen();
         return;
     }
     g_w = nv_gfx_height();

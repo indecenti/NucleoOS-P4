@@ -1,7 +1,7 @@
 {
   "id": "vsfly",
   "name": "Sky Ranger",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "entry": "run",
   "abi": 20,
   "requires": {

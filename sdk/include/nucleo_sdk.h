@@ -185,7 +185,8 @@ NV_IMPORT("nv", "gfx_set_rotation") int32_t nv_gfx_set_rotation(int32_t quarter_
 
 // ---- ABI v20 VoxelSpaceNG terrain engine (manifest "abi": 20, permission "gfx") ----------------------
 // A Voxel Space heightfield world rendered natively on BOTH cores (SRAM strips + DMA) straight into the
-// canvas. Files in the app's data/ folder: <world>.vsw and <sky>.vss (voxelspace-esp32 tools/bake.py).
+// canvas. Files in the app's data/ folder: <world>.vsw and <sky>.vss (voxelspace-esp32 tools/bake.py);
+// a name the app doesn't carry is looked up in /sdcard/data/voxel/, filled by the store's "voxel" data packs.
 // The frame is column-major, the exact buffer of a quarter-turned canvas: use "canvas_scale": "fit",
 // call nv_gfx_set_rotation(1) once, then each frame vs_camera + vs_render + nv_gfx_present (the PPA
 // shows it upright; touch arrives in upright canvas pixels: screen x = touch y, screen y = W-1-touch x).

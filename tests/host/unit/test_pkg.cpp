@@ -103,6 +103,21 @@ int main() {
     CHECK(path_ok("img/x.565") && path_ok("a") && path_ok("a.b-c_d"));
     CHECK(!path_ok("") && !path_ok(".") && !path_ok("..") && !path_ok("a/") && !path_ok("a b"));
 
+    // ---- the data level a catalog row asks for in its "kind" (old firmwares see "data2" as an app) ----
+    CHECK(data_kind_level("data") == 1 && data_kind_level("data2") == 2 && data_kind_level("data17") == 17);
+    CHECK(data_kind_level("data99") == 99 && data_kind_level("data100") == 0);
+    CHECK(data_kind_level("") == 0 && data_kind_level(nullptr) == 0 && data_kind_level("library") == 0);
+    CHECK(data_kind_level("data1") == 0 && data_kind_level("data0") == 0 && data_kind_level("data02") == 0);
+    CHECK(data_kind_level("datax") == 0 && data_kind_level("data2x") == 0 && data_kind_level("Data") == 0);
+    CHECK(data_kind_level("dat") == 0 && data_kind_level("data-2") == 0 && data_kind_level(" data") == 0);
+    CHECK(kDataLevel >= 2);                                   // dest "voxel" is level 2
+    {
+        int n = 0;
+        bool voxel = false;
+        for (; kDataDests[n]; n++) voxel |= !strcmp(kDataDests[n], "voxel");
+        CHECK(voxel && n == 3);                               // store_sign.py DATA_DEST_LEVEL has the same 3
+    }
+
     // ---- data packs (pack.sig, "nucleoos-data-v1") ----
     {
         std::unique_ptr<DataPack> d(new DataPack);
@@ -128,6 +143,16 @@ int main() {
         // where it may land, and what may be fetched
         CHECK(!dok(dp(H1 + " 10 a.tsv" + url + "a\n", "nucleoos-data-v1\nx\n1\napps\n")));        // not a data dest
         CHECK(!dok(dp(H1 + " 10 a.tsv" + url + "a\n", "nucleoos-data-v1\nx\n1\n../etc\n")));
+        // VoxelSpaceNG worlds (vs_open falls back to /sdcard/data/voxel); its look-alikes stay out
+        CHECK(dok(dp(H1 + " 8421664 alps.vsw" + url + "alps.vsw\n", "nucleoos-data-v1\nvoxel-alps\n1\nvoxel\n")) &&
+              !strcmp(d->dest, "voxel"));
+        CHECK(!dok(dp(H1 + " 10 a.vsw" + url + "a\n", "nucleoos-data-v1\nx\n1\nvoxel/x\n")));
+        CHECK(!dok(dp(H1 + " 10 a.vsw" + url + "a\n", "nucleoos-data-v1\nx\n1\nvoxels\n")));
+        CHECK(!dok(dp(H1 + " 10 f a.vsw" + url + "a\n", "nucleoos-data-v2\nx\n1\nvoxel\n")));    // a v1 dest only
+        CHECK(!dok(dp(H1 + " 10 f a.vsw" + url + "a\n", "nucleoos-data-v2\nx\n1\ndata/voxel\n")));
+        // the world and its sky: two files of one pack
+        CHECK(dok(dp(H1 + " 8421664 alps.vsw" + url + "alps.vsw\n" + H2 + " 458768 day.vss" + url + "day.vss\n",
+                     "nucleoos-data-v1\nvoxel-alps\n1.0\nvoxel\n")) && d->n == 2 && data_total(*d) == 8880432ull);
         CHECK(!dok(dp(H1 + " 10 ../a.tsv" + url + "a\n")));                                        // name: one segment
         CHECK(!dok(dp(H1 + " 10 kb/a.tsv" + url + "a\n")));
         CHECK(!dok(dp(H1 + " 10 a.tsv http://example.com/a\n")));                                  // https only
@@ -148,6 +173,17 @@ int main() {
             CHECK(d->n == 1 && d->parts[0].size > 1000000 && d->sig_len >= 68 && d->sig_len <= 72);
         } else {
             CHECK(!"corpus/pkg/data-wiki-it-top missing");
+        }
+        // and the VoxelSpace world, by tools/voxel/publish.py + store_sign.sign_text: dest "voxel", world + sky
+        if (FILE *f = fopen("corpus/pkg/data-voxel-alps", "rb")) {
+            static char buf[kTextMax];
+            const size_t n = fread(buf, 1, sizeof buf, f);
+            fclose(f);
+            CHECK(parse_data(buf, n, d.get()) && d->format == 1 && !strcmp(d->id, "voxel-alps") && !strcmp(d->dest, "voxel"));
+            CHECK(d->n == 2 && !strcmp(d->parts[0].name, "alps.vsw") && !strcmp(d->parts[1].name, "day.vss"));
+            CHECK(d->parts[0].size > 4u * 1024 * 1024 && d->sig_len >= 68 && d->sig_len <= 72);   // over an app asset's limit
+        } else {
+            CHECK(!"corpus/pkg/data-voxel-alps missing");
         }
         // an app package is not a data pack, and the other way round
         CHECK(!parse(one.data(), one.size(), p.get()));

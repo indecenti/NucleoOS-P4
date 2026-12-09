@@ -2,12 +2,16 @@
 // nv_wasm.h for the import table.
 //
 // The app owns one world: vs_open loads /sdcard/apps/<id>/data/<world>.vsw and <sky>.vss into PSRAM
-// (or "lib:name" from a declared package), vs_camera places the eye, vs_render draws a whole frame
+// (or "lib:name" from a declared package; else /sdcard/data/voxel/, the store's data packs), vs_camera places the eye, vs_render draws a whole frame
 // on both cores straight into the canvas. The frame is column-major, which is exactly the buffer of
 // a quarter-turned canvas: the app calls nv_gfx_set_rotation(1) first and the PPA shows it upright
 // (vs_render refuses an unturned canvas). Everything is freed when the run ends (nv_wasm.cpp).
 //
 // All calls run on the app's own worker thread, the only thread that touches the engine.
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
 #include "nv_wasm_net.h"
 #include "nv_wasm.h"
 #include "nv_log.h"
@@ -19,11 +23,26 @@ constexpr const char *TAG = "vs";
 
 bool gfx_ok(wasm_exec_env_t env) { return (nv_wasm_env_perms(env) & NV_WPERM_GFX) != 0; }
 
+// A world or sky the app (or its "lib:" package) doesn't carry in data/ comes from the shared folder
+// the store's "voxel" data packs fill: /sdcard/data/voxel/<name>.<ext>. The name was already checked
+// by nv_wasm_app_asset (no '/', no "..", the "lib:" owner declared), so only its leaf is reused.
+void shared_fallback(char *path, size_t n, const char *name, const char *ext) {
+    struct stat st;
+    if (stat(path, &st) == 0) return;
+    const char *colon = strchr(name, ':');
+    char shared[160];
+    if (snprintf(shared, sizeof shared, "/sdcard/data/voxel/%s.%s", colon ? colon + 1 : name, ext) >= (int)sizeof shared)
+        return;
+    if (stat(shared, &st) == 0) snprintf(path, n, "%s", shared);
+}
+
 int32_t nvi_vs_open(wasm_exec_env_t env, const char *world, const char *sky) {
     char wp[160], sp[160];
     if (!gfx_ok(env)) return -1;
     if (!nv_wasm_app_asset(world, "data", "vsw", wp, sizeof wp) ||
         !nv_wasm_app_asset(sky, "data", "vss", sp, sizeof sp)) return -1;
+    shared_fallback(wp, sizeof wp, world, "vsw");
+    shared_fallback(sp, sizeof sp, sky, "vss");
     const int r = voxel_open(wp, sp);
     if (r < 0) NV_LOGW(TAG, "open %s / %s failed (%d)", wp, sp, r);
     return r;

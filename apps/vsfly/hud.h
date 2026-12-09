@@ -116,4 +116,43 @@ static inline void hud_pause(void)
     rect_s(g_w / 2 + 16, g_h / 2 - 60, 34, 120, 0xFFFF);
 }
 
+/* ---- the world is missing ----
+ * Worlds are too big for an app's own assets (4 MB a file): they come as the store's data packs
+ * ("VoxelSpace world: Alps"), which land in /sdcard/data/voxel/ where vs_open looks. When vs_open fails,
+ * say so upright and name the pack as the store shows it in the device's language. A firmware that
+ * doesn't know these packs yet shows the pack as "needs a newer OS": the last line says what to do then.
+ * Returns when the person leaves (Back / Esc). The canvas ends unturned. */
+static inline void vs_no_world_screen(void)
+{
+    static const char *const k[5][5] = {
+        { "en", "THE ALPS WORLD IS NOT INSTALLED", "OPEN THE STORE AND INSTALL", "VOXELSPACE WORLD: ALPS",
+          "IF THE STORE ASKS FOR A NEWER OS, UPDATE NUCLEOOS FIRST" },
+        { "it", "IL MONDO ALPI NON E' INSTALLATO", "APRI LO STORE E INSTALLA", "MONDO VOXELSPACE: ALPI",
+          "SE LO STORE CHIEDE UN OS PIU' NUOVO, AGGIORNA PRIMA NUCLEOOS" },
+        { "es", "EL MUNDO ALPES NO ESTA INSTALADO", "ABRE LA STORE E INSTALA", "MUNDO VOXELSPACE: ALPES",
+          "SI LA STORE PIDE UN OS MAS NUEVO, ACTUALIZA ANTES NUCLEOOS" },
+        { "fr", "LE MONDE ALPES N'EST PAS INSTALLE", "OUVRE LE STORE ET INSTALLE", "MONDE VOXELSPACE : ALPES",
+          "SI LE STORE DEMANDE UN OS PLUS RECENT, METS D'ABORD NUCLEOOS A JOUR" },
+        { "de", "DIE WELT ALPEN IST NICHT INSTALLIERT", "OEFFNE DEN STORE UND INSTALLIERE", "VOXELSPACE-WELT: ALPEN",
+          "VERLANGT DER STORE EIN NEUERES OS, ERST NUCLEOOS AKTUALISIEREN" },
+    };
+    char lang[8] = "";
+    int i, l = 0, y, s;
+    nv_lang(lang, sizeof lang);
+    for (i = 0; i < 5; i++)
+        if (lang[0] == k[i][0][0] && lang[1] == k[i][0][1]) l = i;
+    nv_gfx_set_rotation(0);
+    y = nv_gfx_height() / 2;
+    while (nv_gfx_present()) {
+        nv_gfx_clear(C565(16, 18, 26));
+        s = nv_gfx_text_width(k[l][1], 3) <= nv_gfx_width() - 32 ? 3 : 2;
+        nv_gfx_text_center(y - 64, k[l][1], C565(240, 242, 248), s);
+        nv_gfx_text_center(y - 12, k[l][2], C565(150, 157, 174), 2);
+        nv_gfx_text_center(y + 16, k[l][3], C565(250, 204, 92), 2);
+        s = nv_gfx_text_width(k[l][4], 2) <= nv_gfx_width() - 32 ? 2 : 1;
+        nv_gfx_text_center(y + 72, k[l][4], C565(110, 117, 134), s);
+        if (nv_gfx_back()) break;
+    }
+}
+
 #endif

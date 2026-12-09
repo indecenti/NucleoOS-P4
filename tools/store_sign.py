@@ -24,7 +24,7 @@ Data packs (catalog rows "kind":"data": ANIMA's knowledge) have their own signed
     nucleoos-data-v1
     <id>
     <version>
-    <dest>                                   anima/kb | anima  (under /sdcard/data on the device)
+    <dest>                                   anima/kb | anima | voxel  (under /sdcard/data on the device)
     <sha256> <size> <name> <url>             one line per file, or per part (same name, consecutive)
 
 They are described in server/appstore/data_packs.json (tools/kb/publish.py writes it) and signed by
@@ -139,7 +139,17 @@ def package_text(app_id, ver, entries):
 
 
 DATA_DOMAIN = "nucleoos-data-v1"
-DATA_DESTS = ("anima/kb", "anima")                 # nv_store_pkg kDataDests
+# nv_store_pkg kDataDests, each with the data level that brought it (nv_store_pkg kDataLevel): a catalog
+# row says the level its dest needs in its "kind", "data" (1) or "data<N>", so a firmware of an older
+# level shows "needs a newer OS" instead of fetching a pack.sig it would refuse (data_kind below).
+DATA_DEST_LEVEL = {"anima/kb": 1, "anima": 1, "voxel": 2}
+DATA_DESTS = tuple(DATA_DEST_LEVEL)
+
+
+def data_kind(dest):
+    """The catalog "kind" of a data pack landing in `dest`: "data" for the first dests, "data<N>" after."""
+    level = DATA_DEST_LEVEL[dest]
+    return "data" if level == 1 else "data%d" % level
 DATA_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,47}$")
 DATA_FILE_MAX = 0xFFFFFFFF                          # per file (all its parts): FAT32
 

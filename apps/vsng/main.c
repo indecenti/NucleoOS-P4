@@ -5,7 +5,8 @@
  * is quarter-turned (nv_gfx_set_rotation(1)): the engine's column-major frame is exactly that buffer
  * and the PPA shows it upright on the panel, scaled to fit any canvas size the manifest asks for.
  *
- * Files in the app's data folder: alps.vsw (world) and day.vss (sky), from tools/bake.py.
+ * World files alps.vsw + day.vss (tools/bake.py): in the app's data folder, else /sdcard/data/voxel from the
+ * store's data pack "VoxelSpace world: Alps" (voxel-alps, tools/voxel/publish.py).
  * Controls: move = left stick / WASD-arrows / touch stick (left half); look = right stick / mouse /
  * drag on the right half / Q-E PgUp-PgDn; climb = LB-RB / R-F / wheel / two fingers; boost = RT /
  * Shift / left button; confirm (Enter, A, tap) = demo flight on/off; G = adaptive quality on/off;
@@ -71,8 +72,8 @@ void run(void)
 
     sin_init();
     if (nv_gfx_set_rotation(1) != 1 || vs_open("alps", "day") < 0) {
-        nv_log(3, "vsng: needs ABI 20 firmware, a scaled canvas and data/alps.vsw + data/day.vss");
-        while (nv_gfx_present()) { nv_gfx_clear(C565(60, 0, 0)); if (nv_gfx_back()) break; }
+        nv_log(3, "vsng: no world: alps.vsw + day.vss in data/ or /sdcard/data/voxel (store pack voxel-alps)");
+        vs_no_world_screen();
         return;
     }
     g_w = nv_gfx_height();               /* turned: the upright canvas is h x w */
