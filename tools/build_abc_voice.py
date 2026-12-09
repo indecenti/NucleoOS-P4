@@ -10,7 +10,7 @@
 # Output: sd/data/tts/<lang>/{index.bin,clips.pcm}  -> push to /sdcard/data/tts/<lang>/
 import re, struct, os
 
-ROOT = r"D:\NucleoV2"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN = os.path.join(ROOT, "apps", "abc123", "main.c")
 BIG  = r"G:\Nucleo\deploy\sd-master\data\tts"
 OUT  = os.path.join(ROOT, "sd", "data", "tts")

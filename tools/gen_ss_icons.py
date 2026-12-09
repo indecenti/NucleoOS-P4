@@ -7,7 +7,7 @@
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MDI = os.path.join(r'D:\NucleoV2', 'system', 'icons', 'mdi', 'svg')
+MDI = os.path.join(ROOT, 'system', 'icons', 'mdi', 'svg')
 OUT_C = os.path.join(ROOT, 'components', 'nv_secondscreen', 'ss_icons.c')
 OUT_H = os.path.join(ROOT, 'components', 'nv_secondscreen', 'include', 'ss_icons.h')
 

@@ -323,7 +323,15 @@ the pairing.
   shared builds.
 - The **web companion is plain HTTP** on your LAN, protected by pairing.
 - The CPU runs at 360 MHz: this board does not boot reliably at 400 MHz.
+- **ESP32-P4 chip revision 3.x is not supported yet**: the firmware is built for revisions 0.1 to 1.99, so
+  boards with a newer chip (for example the ESP32-P4-Function-EV-Board, v3.2) fail at the bootloader.
+  Support is being worked on; test builds are shared in the Discord channel below.
 - Experimental features are marked in [`docs/STATUS.md`](docs/STATUS.md).
+
+## Community and support
+Join the **[NucleoOS Discord server](https://discord.gg/84tyTPtWus)** and use the **#nucleoos-p4** channel for questions, bug reports and
+test builds for this edition (including boards with ESP32-P4 chip rev 3.x). Before posting logs or
+photos, remove Wi-Fi names, IP addresses and personal data.
 
 ## Supported hardware
 | Board | Status |

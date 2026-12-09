@@ -138,3 +138,11 @@ wamrc-su-*.su
 
 # tools/content/build.py output (content packs: release assets + signed pack.sig) - regenerate, never commit
 /tools/content/out/
+
+# ─── Extra build trees and local debris ───────────────────
+/build_*/
+/build-*/
+*.stackdump
+wamrc-su-*.su
+sdkconfig.stale*
+/media/

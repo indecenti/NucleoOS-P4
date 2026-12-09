@@ -3,10 +3,11 @@
 $ErrorActionPreference = 'Stop'
 $env:Path += ";C:\Program Files\nodejs;$env:APPDATA\npm"
 
-$base = 'D:\NucleoV2\managed_components\lvgl__lvgl\scripts\built_in_font'
+$root = Split-Path $PSScriptRoot -Parent
+$base = Join-Path $root 'managed_components\lvgl__lvgl\scripts\built_in_font'
 $mont = Join-Path $base 'Montserrat-Medium.ttf'
 $fa   = Join-Path $base 'FontAwesome5-Solid+Brands+Regular.woff'
-$out  = 'D:\NucleoV2\components\nv_fonts'
+$out  = Join-Path $root 'components\nv_fonts'
 
 # Text ranges: ASCII + Latin-1 Supplement (à é ñ ü ç ß …) + bullet.
 $textRange = '0x20-0x7F,0xA0-0xFF,0x2022'

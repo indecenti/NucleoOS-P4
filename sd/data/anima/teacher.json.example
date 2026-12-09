@@ -1,0 +1,13 @@
+{
+  "_comment": "Rinomina in teacher.json per attivare il teacher cloud di ANIMA. Senza questo file (o senza 'key') il teacher resta spento; se sul WiFi c'e' un telefono con nucleomind (_anima._tcp) viene usato quello automaticamente, senza chiave.",
+  "_providers": {
+    "groq":      { "provider": "openai",    "base": "https://api.groq.com/openai/v1", "model": "llama-3.1-8b-instant" },
+    "anthropic": { "provider": "anthropic", "base": "https://api.anthropic.com",      "model": "claude-haiku-4-5-20251001" },
+    "gemini":    { "provider": "google",    "base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-2.5-flash" },
+    "nucleomind": { "provider": "openai",   "base": "http://IP_DEL_TELEFONO:8080/v1", "model": "auto", "_nota": "di norma NON serve: scoperto da solo via mDNS" }
+  },
+  "provider": "openai",
+  "base": "https://api.groq.com/openai/v1",
+  "model": "llama-3.1-8b-instant",
+  "key": "INCOLLA_QUI_LA_CHIAVE"
+}
