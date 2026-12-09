@@ -51,6 +51,9 @@ static volatile bool    s_tp_pressed = false;
 static volatile int16_t s_tp_mx[NV_TOUCH_MAX] = {};
 static volatile int16_t s_tp_my[NV_TOUCH_MAX] = {};
 static volatile uint8_t s_tp_cnt = 0;
+// Raw GT911 range -> panel (see touch_read_map). Equal to the panel when the GT911 says 1024x600.
+static uint16_t s_tp_rx = NV_LCD_H_RES;
+static uint16_t s_tp_ry = NV_LCD_V_RES;
 
 // The JD9165 init table, reset pin and timings are the panel profile in nv_panel_jd9165.h (shared with
 // recovery; one profile per chip-revision build).
@@ -171,6 +174,36 @@ static esp_lcd_panel_handle_t display_init(esp_lcd_panel_io_handle_t *out_io) {
 }
 
 // ---------------------------------------------------------------- touch
+// The GT911 reports in the resolution of its own config block (0x8047: version, X max, Y max,
+// touch count, module switch 1), written by the panel maker. Nothing guarantees every JC1060P470C
+// batch says 1024x600, so read it, log it, and scale when it declares another landscape resolution.
+// Issue #3 (GT911 found at boot, taps did nothing) is why the block and the first taps are logged. A portrait block (X max < Y max) is only reported: it can
+// mean swapped axes or just other numbers on the same axes, and guessing wrong would move every
+// tap; the raw samples logged by the poll task tell which.
+static void touch_read_map(esp_lcd_panel_io_handle_t tio) {
+    uint8_t c[7] = {};
+    if (esp_lcd_panel_io_rx_param(tio, 0x8047, c, sizeof c) != ESP_OK) {
+        NV_LOGW(TAG, "GT911 config block unreadable - raw coordinates used as is");
+        return;
+    }
+    const uint16_t xm = (uint16_t)(c[1] | c[2] << 8), ym = (uint16_t)(c[3] | c[4] << 8);
+    NV_LOGI(TAG, "GT911 config v%u: %ux%u, %u points, switch1 0x%02X", c[0], xm, ym, c[5], c[6]);
+    if (xm < 64 || ym < 64 || xm > 4096 || ym > 4096) {
+        NV_LOGW(TAG, "GT911 resolution %ux%u implausible - raw coordinates used as is", xm, ym);
+        return;
+    }
+    if ((xm < ym) != (NV_LCD_H_RES < NV_LCD_V_RES)) {
+        NV_LOGW(TAG, "GT911 configured portrait (%ux%u) on a %dx%d panel - raw coordinates used as is",
+                xm, ym, NV_LCD_H_RES, NV_LCD_V_RES);
+        return;
+    }
+    if (xm != NV_LCD_H_RES || ym != NV_LCD_V_RES) {
+        s_tp_rx = xm;
+        s_tp_ry = ym;
+        NV_LOGW(TAG, "GT911 reports %ux%u: scaled to %dx%d", xm, ym, NV_LCD_H_RES, NV_LCD_V_RES);
+    }
+}
+
 static esp_lcd_touch_handle_t touch_init(void) {
     i2c_master_bus_config_t bcfg = {};
     bcfg.i2c_port = I2C_NUM_0;
@@ -214,8 +247,15 @@ static esp_lcd_touch_handle_t touch_init(void) {
         NV_LOGE(TAG, "GT911 touch create failed");
         return nullptr;
     }
+    touch_read_map(tio);
     NV_LOGI(TAG, "GT911 touch up (addr 0x%02X)", NV_GT911_ADDR);
     return touch;
+}
+
+// One raw GT911 sample -> panel coordinates (scale from touch_read_map, clamped to the panel).
+static inline int16_t touch_axis(uint16_t raw, uint16_t range, uint16_t res) {
+    uint32_t v = range == res ? raw : (uint32_t)raw * res / range;
+    return (int16_t)(v < res ? v : res - 1);
 }
 
 // LVGL read callback — runs inside the LVGL task. No I2C here: just copy the cache the
@@ -262,19 +302,30 @@ static void touch_task(void *arg) {
     uint32_t last_active = 0;                     // adaptive rate, see touch_period_ms
     bool pressed_now = false;
     int fails = 0;                                // consecutive failed I2C reads
+    uint32_t fail_runs = 0;                       // streaks of 5 failures, logged sparsely
+    uint8_t logged = 0;                           // first presses go to the log (touch diagnosis)
     for (;;) {
         esp_lcd_touch_point_data_t pts[CONFIG_ESP_LCD_TOUCH_MAX_POINTS] = {};
         uint8_t cnt = 0;
         if (esp_lcd_touch_read_data(touch) == ESP_OK &&
             esp_lcd_touch_get_data(touch, pts, &cnt, CONFIG_ESP_LCD_TOUCH_MAX_POINTS) == ESP_OK) {
             fails = 0;
-            portENTER_CRITICAL(&s_tp_mux);
+            int16_t px[NV_TOUCH_MAX], py[NV_TOUCH_MAX];
             uint8_t m = cnt < NV_TOUCH_MAX ? cnt : NV_TOUCH_MAX;
-            for (uint8_t i = 0; i < m; i++) { s_tp_mx[i] = (int16_t)pts[i].x; s_tp_my[i] = (int16_t)pts[i].y; }
+            for (uint8_t i = 0; i < m; i++) {
+                px[i] = touch_axis(pts[i].x, s_tp_rx, NV_LCD_H_RES);
+                py[i] = touch_axis(pts[i].y, s_tp_ry, NV_LCD_V_RES);
+            }
+            if (cnt > 0 && !pressed_now && logged < 6) {   // a new press: raw and mapped, for bug reports
+                logged++;
+                NV_LOGI(TAG, "touch %u: raw %u,%u -> %d,%d", logged, pts[0].x, pts[0].y, px[0], py[0]);
+            }
+            portENTER_CRITICAL(&s_tp_mux);
+            for (uint8_t i = 0; i < m; i++) { s_tp_mx[i] = px[i]; s_tp_my[i] = py[i]; }
             s_tp_cnt = m;
             if (cnt > 0) {
-                s_tp_x = (int16_t)pts[0].x;
-                s_tp_y = (int16_t)pts[0].y;
+                s_tp_x = px[0];
+                s_tp_y = py[0];
                 s_tp_pressed = true;
             } else {
                 s_tp_pressed = false;
@@ -289,6 +340,8 @@ static void touch_task(void *arg) {
             s_tp_pressed = false;
             s_tp_cnt = 0;
             portEXIT_CRITICAL(&s_tp_mux);
+            if (fail_runs++ % 100 == 0)   // first streak and then every 100th: a dead bus shows in the log
+                NV_LOGW(TAG, "GT911 read failing (%lu streaks of 5)", (unsigned long)fail_runs);
         }
         const TickType_t period = pdMS_TO_TICKS(touch_period_ms(pressed_now, &last_active));
         if (xTaskGetTickCount() - last >= period) last = xTaskGetTickCount();   // rate dropped: no catch-up burst
