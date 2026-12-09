@@ -34,6 +34,12 @@
   pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; }
   a { color:var(--accent); }
   ol li, ul li { margin: 4px 0; }
+  .detect { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:16px 0; }
+  .detect button { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:8px; padding:10px 18px; font:600 15px system-ui,sans-serif; cursor:pointer; }
+  .detect button:disabled { opacity:.5; cursor:default; }
+  .detect output { color:var(--muted); font-size:15px; }
+  .detect output.ok { color:var(--fg); }
+  .install.pick { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
   footer { color:var(--muted); font-size:14px; margin-top:40px; border-top:1px solid var(--line); padding-top:16px; }
   /* One block per language; the page language picks which ones show (English when unknown). */
   [data-l] { display:none; }
@@ -69,7 +75,12 @@
     <p data-l="zh" style="margin:0"><b>请先确认芯片版本。</b>此版本适用于 ESP32-P4 <b>v0.x / v1.x</b>（2026 年底之前销售的板子）。esptool 和刷写日志会显示为 “ESP32-P4 (revision v1.0)”。在 v3.x 芯片上无法启动：不会损坏任何东西，可以改装其他版本。</p>
   </div>
 
-  <div class="install">
+  <div class="detect">
+    <button type="button" id="detect"><span data-l="en">Detect my board</span><span data-l="it">Rileva la mia scheda</span><span data-l="es">Detectar mi placa</span><span data-l="fr">Détecter ma carte</span><span data-l="de">Mein Board erkennen</span><span data-l="zh">检测我的板子</span></button>
+    <output id="detect-out" aria-live="polite"></output>
+  </div>
+
+  <div class="install" id="std">
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate"><span data-l="en">Connect &amp; install</span><span data-l="it">Collega e installa</span><span data-l="es">Conectar e instalar</span><span data-l="fr">Connecter et installer</span><span data-l="de">Verbinden und installieren</span><span data-l="zh">连接并安装</span></button>
       <span slot="unsupported"><span data-l="en">This browser can't talk to serial ports. Use Chrome or Edge on a desktop computer.</span><span data-l="it">Questo browser non accede alle porte seriali. Usa Chrome o Edge su computer.</span><span data-l="es">Este navegador no accede a los puertos serie. Usa Chrome o Edge en un ordenador.</span><span data-l="fr">Ce navigateur n'accède pas aux ports série. Utilisez Chrome ou Edge sur un ordinateur.</span><span data-l="de">Dieser Browser kann nicht auf serielle Ports zugreifen. Chrome oder Edge auf einem Computer verwenden.</span><span data-l="zh">此浏览器无法访问串口。请在电脑上使用 Chrome 或 Edge。</span></span>
@@ -170,6 +181,65 @@ esptool.py --chip esp32p4 -b 921600 write_flash 0x0 nucleoos-p4-&lt;version&gt;-
     <span data-l="en">Free for noncommercial use (PolyForm Noncommercial 1.0.0).</span><span data-l="it">Gratis per uso non commerciale (PolyForm Noncommercial 1.0.0).</span><span data-l="es">Gratis para uso no comercial (PolyForm Noncommercial 1.0.0).</span><span data-l="fr">Gratuit pour un usage non commercial (PolyForm Noncommercial 1.0.0).</span><span data-l="de">Kostenlos für nicht-kommerzielle Nutzung (PolyForm Noncommercial 1.0.0).</span><span data-l="zh">非商业用途免费（PolyForm Noncommercial 1.0.0）。</span>
   </footer>
 </main>
+<script type="module">
+  // "Detect my board": read the chip revision over the serial port (esptool-js, the same library the
+  // installer uses), then point at the build for that silicon. Rev 0.x/1.x and rev 3.x images exclude
+  // each other in their headers, so a wrong pick only fails to boot; this just saves the guesswork.
+  import { ESPLoader, Transport } from 'https://cdn.jsdelivr.net/npm/esptool-js@0.6.0/bundle.js';
+  const MSG = {
+    en: { busy: 'Reading the chip…', none: 'Pick the board\'s serial port to detect it.', err: 'Could not read the chip: hold BOOT, tap RST, release BOOT and try again.',
+          other: c => `This is an ${c}, not an ESP32-P4: NucleoOS P4 will not run on it.`, std: c => `${c}: use the standard build below.`,
+          v3: c => `${c}: use the chip rev 3.x build below.`, v3none: c => `${c}: the rev 3.x build is not published yet. Follow issue #2 on GitHub.`, unk: c => `${c}: no build for this revision yet.` },
+    it: { busy: 'Lettura del chip…', none: 'Scegli la porta seriale della scheda per rilevarla.', err: 'Impossibile leggere il chip: tieni premuto BOOT, premi RST, rilascia BOOT e riprova.',
+          other: c => `Questo è un ${c}, non un ESP32-P4: NucleoOS P4 non ci gira.`, std: c => `${c}: usa la build standard qui sotto.`,
+          v3: c => `${c}: usa la build per chip rev 3.x qui sotto.`, v3none: c => `${c}: la build rev 3.x non è ancora pubblicata. Segui la issue #2 su GitHub.`, unk: c => `${c}: non c'è ancora una build per questa revisione.` },
+    es: { busy: 'Leyendo el chip…', none: 'Elige el puerto serie de la placa para detectarla.', err: 'No se pudo leer el chip: mantén pulsado BOOT, pulsa RST, suelta BOOT y vuelve a intentarlo.',
+          other: c => `Esto es un ${c}, no un ESP32-P4: NucleoOS P4 no funciona en él.`, std: c => `${c}: usa la versión estándar de abajo.`,
+          v3: c => `${c}: usa la versión para chip rev 3.x de abajo.`, v3none: c => `${c}: la versión rev 3.x aún no está publicada. Sigue la issue #2 en GitHub.`, unk: c => `${c}: aún no hay versión para esta revisión.` },
+    fr: { busy: 'Lecture de la puce…', none: 'Choisissez le port série de la carte pour la détecter.', err: 'Impossible de lire la puce : maintenez BOOT, appuyez sur RST, relâchez BOOT et réessayez.',
+          other: c => `C'est un ${c}, pas un ESP32-P4 : NucleoOS P4 ne fonctionne pas dessus.`, std: c => `${c} : utilisez la version standard ci-dessous.`,
+          v3: c => `${c} : utilisez la version pour puce rév. 3.x ci-dessous.`, v3none: c => `${c} : la version rév. 3.x n'est pas encore publiée. Suivez l'issue #2 sur GitHub.`, unk: c => `${c} : pas encore de version pour cette révision.` },
+    de: { busy: 'Chip wird gelesen…', none: 'Den seriellen Port des Boards wählen, um es zu erkennen.', err: 'Chip nicht lesbar: BOOT gedrückt halten, RST antippen, BOOT loslassen und erneut versuchen.',
+          other: c => `Das ist ein ${c}, kein ESP32-P4: NucleoOS P4 läuft darauf nicht.`, std: c => `${c}: den Standard-Build unten verwenden.`,
+          v3: c => `${c}: den Build für Chip-Rev. 3.x unten verwenden.`, v3none: c => `${c}: Der Build für Rev. 3.x ist noch nicht veröffentlicht. Issue #2 auf GitHub verfolgen.`, unk: c => `${c}: für diese Revision gibt es noch keinen Build.` },
+    zh: { busy: '正在读取芯片…', none: '请选择板子的串口以进行检测。', err: '无法读取芯片：按住 BOOT，按一下 RST，松开 BOOT 后重试。',
+          other: c => `这是 ${c}，不是 ESP32-P4：NucleoOS P4 无法在其上运行。`, std: c => `${c}：请使用下面的标准版本。`,
+          v3: c => `${c}：请使用下面的芯片 rev 3.x 版本。`, v3none: c => `${c}：rev 3.x 版本尚未发布。请关注 GitHub 上的 issue #2。`, unk: c => `${c}：该版本的芯片暂无可用固件。` },
+  };
+  const msg = () => MSG[document.documentElement.lang] || MSG.en;
+  const btn = document.getElementById('detect'), out = document.getElementById('detect-out');
+  const say = (text, ok) => { out.textContent = text; out.className = ok ? 'ok' : ''; };
+  const pick = id => {
+    for (const el of document.querySelectorAll('.install')) el.classList.toggle('pick', el.id === id);
+    if (id) document.getElementById(id).scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  if (!('serial' in navigator)) btn.hidden = true;   // the install buttons explain what browser to use
+  btn.onclick = async () => {
+    let port;
+    try { port = await navigator.serial.requestPort(); } catch (e) { say(msg().none); return; }
+    btn.disabled = true; say(msg().busy); pick(null);
+    const transport = new Transport(port, false);
+    const quiet = { clean() {}, writeLine() {}, write() {} };
+    try {
+      const loader = new ESPLoader({ transport, baudrate: 115200, terminal: quiet });
+      const chip = await loader.main();                    // e.g. "ESP32-P4 (revision v1.0)"
+      const m = /revision v(\d+)\.(\d+)/.exec(chip);
+      const major = m ? +m[1] : -1;
+      if (!/ESP32-P4/.test(chip)) say(msg().other(chip));
+      else if (major >= 0 && major < 2) { say(msg().std(chip), true); pick('std'); }
+      else if (major === 3) {
+        const ready = !document.getElementById('rev3').hidden;
+        say(ready ? msg().v3(chip) : msg().v3none(chip), ready); if (ready) pick('rev3');
+      } else say(msg().unk(chip));
+      try { await loader.after('hard_reset'); } catch (e) {}   // back to its firmware
+    } catch (e) {
+      say(msg().err);
+    } finally {
+      try { await transport.disconnect(); } catch (e) {}       // free the port for the installer
+      btn.disabled = false;
+    }
+  };
+</script>
 <script>
   const root = document.documentElement;
   const LANGS = ['en', 'it', 'es', 'fr', 'de', 'zh'];

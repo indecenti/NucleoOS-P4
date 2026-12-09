@@ -15,8 +15,15 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $root = Split-Path $PSScriptRoot -Parent
+# Release zips carry version.txt; git checkouts only tools/cmake/version.cmake.
 $ver = (Get-Content (Join-Path $Idf 'version.txt') -ErrorAction SilentlyContinue | Select-Object -First 1)
-if (-not $ver) { throw "no ESP-IDF at $Idf (version.txt missing)" }
+if (-not $ver) {
+    $vc = Get-Content (Join-Path $Idf 'tools\cmake\version.cmake') -Raw -ErrorAction SilentlyContinue
+    if ($vc -match 'IDF_VERSION_MAJOR\s+(\d+)[\s\S]*IDF_VERSION_MINOR\s+(\d+)[\s\S]*IDF_VERSION_PATCH\s+(\d+)') {
+        $ver = "v$($Matches[1]).$($Matches[2]).$($Matches[3])"
+    }
+}
+if (-not $ver) { throw "no ESP-IDF at $Idf" }
 $v = [version](($ver -replace '^v', '') -replace '[^0-9.].*$', '')
 if ($v -lt [version]'5.5.6') { throw "ESP-IDF $ver is too old for rev 3.x silicon: 5.5.6 or newer" }
 
