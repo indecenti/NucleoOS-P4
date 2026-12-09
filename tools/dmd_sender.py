@@ -18,6 +18,7 @@ top-left on the board with rotation 0), a gradient that scrolls left to right an
     python tools/dmd_sender.py 192.168.0.50                  # every format in turn, 128x32, 60 fps
     python tools/dmd_sender.py 192.168.0.50 --fmt gray4 --size 256x64 --fps 30 --seconds 20
     python tools/dmd_sender.py --usb COM6 --seconds 20       # as a ZeDMD over USB (128x32 RGB565)
+    python tools/dmd_sender.py                               # no arguments: finds the board on USB by itself
 
 Stdlib only for Wi-Fi; pyserial for USB.
 """
@@ -206,6 +207,18 @@ def rgb565_frame(w, h, t, fmt):
     return bytes(out)
 
 
+def find_usb_port():
+    """The board's USB-Serial-JTAG port (303A:1001) as pyserial lists it, or None."""
+    try:
+        from serial.tools import list_ports
+    except ImportError:
+        return None
+    for p in list_ports.comports():
+        if p.vid == 0x303A and p.pid == 0x1001:
+            return p.device
+    return None
+
+
 def run_usb(a):
     import zlib
     try:
@@ -214,6 +227,11 @@ def run_usb(a):
         sys.exit("pyserial is needed for --usb (python -m pip install pyserial)")
     # Open with DTR and RTS low: on the ESP32-P4's USB-Serial-JTAG some DTR/RTS transitions reset the chip
     # (that is how esptool resets it), and pyserial raises both by default.
+    if a.usb == "auto":
+        a.usb = find_usb_port()
+        if not a.usb:
+            sys.exit("no board on USB (303A:1001) - plugged in? Or give the Wi-Fi IP, or --usb COMx")
+        print(f"board found on {a.usb}")
     sp = serial.Serial()
     sp.port, sp.baudrate, sp.timeout, sp.write_timeout = a.usb, 115200, 0.5, 1
     sp.dtr = False
@@ -310,8 +328,9 @@ def run_usb(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("host", nargs="?", help="the board's IP (Wi-Fi)")
-    ap.add_argument("--usb", metavar="COMx", help="drive the board as a ZeDMD on this serial port instead")
+    ap.add_argument("host", nargs="?", help="the board's IP (Wi-Fi); with no IP and no --usb, USB is looked for")
+    ap.add_argument("--usb", metavar="COMx|auto", nargs="?", const="auto",
+                    help="drive the board as a ZeDMD on this serial port (auto: find it by itself)")
     ap.add_argument("--port", type=int, default=9090)
     ap.add_argument("--fmt", default="all", choices=["all", "gray2", "gray4", "cgray2", "cgray4", "rgb24"])
     ap.add_argument("--size", default="128x32")
@@ -320,6 +339,8 @@ def main():
     ap.add_argument("--each", type=float, default=6, help="seconds per format with --fmt all")
     ap.add_argument("--text", help="USB: show this text instead of the test picture ('|' = new line)")
     a = ap.parse_args()
+    if not a.usb and not a.host:
+        a.usb = "auto"                                     # nothing given: the board on USB, if plugged in
     if a.usb:
         run_usb(a)
         return
