@@ -28,7 +28,7 @@ enabled = true
 - **Wi-Fi**: the app's waiting page shows the exact URL. Port 9090 is the default (changeable in the panel).
   Give the board a fixed IP (DHCP reservation in the router) so the URL never changes.
 - **USB**: the board answers as a ZeDMD 128x32 (ZeDMD firmware 5.1.8's protocol, as libzedmd 0.11.0 in
-  dmdext 2.5 drives it). dmdext scans the serial ports and finds it; `port = COMx` under `[zedmd]` pins it.
+  dmdext 2.5 drives it). dmdext scans the serial ports and finds it; `port = COMx` under `[zedmd]` pins it. The test sender `tools/dmd_sender.py` does the same: with no arguments it finds the board on USB (303A:1001); with an IP it uses Wi-Fi.
   The app must be open when the game starts (dmdext looks for the device then): turn on "Start at
   power-on". While a PC streams over USB the serial log is muted (a log line would land inside the
   protocol); the log ring (`/api/logs`) keeps recording.
