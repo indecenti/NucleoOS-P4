@@ -147,6 +147,14 @@ trust (`keygen` / `keygen-backup` refuse to overwrite).
 | `ota/v2/manifest.json` | layout v2 boards, stable | `ota/v2/<version>.json` per release (the signed manifest of what runs) |
 | `ota/v2/beta/manifest.json` | layout v2 boards on the beta channel | never the web flasher, no main-repo release |
 | `ota/manifest.json` | layout v1 boards | frozen on the last v1 build, which tells the user to reinstall |
+| `ota/v2-rev3/manifest.json` (+ `beta/`) | boards with an ESP32-P4 chip revision 3.x | rev 3.x builds (`tools/build_rev3.ps1`); release asset `nucleos-anima-rev3.bin`, web flasher `flash/rev3/` |
+
+Rev 0.x/1.x and rev 3.x images exclude each other (the image header's chip revision range): each
+build polls its own channel, and `nv_fwup_file_fits_chip` refuses an image for the other silicon before
+the download is staged and again before recovery writes the slot, so a wrong manifest or a hand-copied
+SD image can never take a board down. `dist.py` reads the revision from the image and picks the channel,
+the asset, the web flasher folder and the main-release files by itself; `rollout` and `promote` take
+`--rev3`.
 
 A v1 board can't change its partition table over the air: one reinstall from the
 [web flasher](https://indecenti.github.io/nucleoos-p4-store/flash/) ("keep data" preserves settings).

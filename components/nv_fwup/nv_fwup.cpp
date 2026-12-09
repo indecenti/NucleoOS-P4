@@ -5,6 +5,9 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
+#include "hal/efuse_hal.h"
+#include "nv_fwup_policy.h"
+#include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "cJSON.h"
 #include "mbedtls/pk.h"
@@ -93,6 +96,7 @@ const char *nv_fwup_err_str(nv_fwup_err_t e) {
         case NV_FWUP_E_NOMEM:     return "out of memory";
         case NV_FWUP_E_KEYS:      return "image does not trust the release key";
         case NV_FWUP_E_NOSPACE:   return "no room for the safety copy";
+        case NV_FWUP_E_CHIP:      return "built for another chip revision";
     }
     return "?";
 }
@@ -244,6 +248,10 @@ void sub_cb(int pct, void *u) {
 nv_fwup_err_t nv_fwup_install(const char *path, const nv_fwup_manifest_t *m, const esp_partition_t *dst,
                               nv_fwup_progress_cb cb, void *user) {
     if (!dst || m->size > dst->size) return NV_FWUP_E_SIZE;
+    // 0. Never an image for the other silicon family: it would fail at the bootloader after the slot
+    //    was already overwritten.
+    nv_fwup_err_t chip = nv_fwup_file_fits_chip(path);
+    if (chip != NV_FWUP_OK) return chip;
     // 1. The file must be exactly the signed image before a single byte of the slot is erased.
     Sub s1 = {cb, user, 0, 15};
     nv_fwup_err_t err = nv_fwup_hash_file(path, m, sub_cb, &s1);
@@ -362,6 +370,22 @@ bool nv_fwup_version_newer(const char *cand, const char *cur) {
 int nv_fwup_key_count(void) { return kKeyCount; }
 
 // Streaming substring search for each trusted PEM in the file (keys sit in .rodata as plain text).
+nv_fwup_err_t nv_fwup_file_fits_chip(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NV_FWUP_E_IO;
+    uint8_t h[nv_fwup_policy::kImageHeaderSize];
+    const size_t n = fread(h, 1, sizeof h, f);
+    fclose(f);
+    nv_fwup_policy::ImageChip img;
+    if (!nv_fwup_policy::image_chip(h, n, &img)) return NV_FWUP_E_IMAGE;
+    const uint16_t rev = (uint16_t)efuse_hal_chip_revision();
+    if (nv_fwup_policy::chip_fits(img, CONFIG_IDF_FIRMWARE_CHIP_ID, rev)) return NV_FWUP_OK;
+    ESP_LOGW(TAG, "%s: built for chip %u rev %u.%02u-%u.%02u, this is rev %u.%02u", path, img.chip_id,
+             img.min_rev_full / 100, img.min_rev_full % 100, img.max_rev_full / 100, img.max_rev_full % 100,
+             rev / 100, rev % 100);
+    return NV_FWUP_E_CHIP;
+}
+
 nv_fwup_err_t nv_fwup_file_trusts_us(const char *path, uint32_t size, nv_fwup_progress_cb cb, void *user) {
     size_t longest = 0;
     for (int i = 0; i < kKeyCount; i++) {

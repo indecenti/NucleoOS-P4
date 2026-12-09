@@ -13,6 +13,49 @@
 using namespace nv_fwup_policy;
 namespace codec = nv_fwup_codec;
 
+// ------------------------------------------------------------------ chip revision
+static std::vector<uint8_t> hdr(uint16_t chip, uint16_t min_full, uint16_t max_full) {
+    std::vector<uint8_t> h(kImageHeaderSize, 0);
+    h[0] = 0xE9;
+    h[12] = chip & 0xFF; h[13] = chip >> 8;
+    h[14] = (uint8_t)(min_full / 100);
+    h[15] = min_full & 0xFF; h[16] = min_full >> 8;
+    h[17] = max_full & 0xFF; h[18] = max_full >> 8;
+    return h;
+}
+
+static void test_chip() {
+    const uint16_t P4 = 18;   // ESP_CHIP_ID_ESP32P4
+    ImageChip img;
+    // A rev 0.x/1.x build (REV_MIN_1, max 1.99): runs on v1.0, never on v3.x.
+    auto v1 = hdr(P4, 1, 199);
+    CHECK(image_chip(v1.data(), v1.size(), &img));
+    CHECK(img.chip_id == P4 && img.min_rev_full == 1 && img.max_rev_full == 199);
+    CHECK(chip_fits(img, P4, 100));
+    CHECK(chip_fits(img, P4, 1));
+    CHECK(!chip_fits(img, P4, 0));
+    CHECK(!chip_fits(img, P4, 300));
+    CHECK(!chip_fits(img, P4, 302));
+    // A rev 3.x build (REV_MIN_300, max 3.99): runs on v3.0 / v3.2, never on v1.0.
+    auto v3 = hdr(P4, 300, 399);
+    CHECK(image_chip(v3.data(), v3.size(), &img));
+    CHECK(chip_fits(img, P4, 300));
+    CHECK(chip_fits(img, P4, 302));
+    CHECK(!chip_fits(img, P4, 100));
+    // Another chip, whatever the revision.
+    auto s3 = hdr(9, 0, 0xFFFF);
+    CHECK(image_chip(s3.data(), s3.size(), &img));
+    CHECK(!chip_fits(img, P4, 100));
+    // No upper bound recorded: only the minimum counts.
+    auto open = hdr(P4, 1, 0xFFFF);
+    CHECK(image_chip(open.data(), open.size(), &img) && chip_fits(img, P4, 302));
+    // Not an image: bad magic, too short, null.
+    auto bad = v1; bad[0] = 0x00;
+    CHECK(!image_chip(bad.data(), bad.size(), &img));
+    CHECK(!image_chip(v1.data(), kImageHeaderSize - 1, &img));
+    CHECK(!image_chip(nullptr, 0, &img));
+}
+
 // ------------------------------------------------------------------ probation
 static Verdict probe(uint32_t up, bool ui_ok, uint32_t ui_bad, uint32_t online_first, bool proven) {
     Probe p = {};
@@ -263,6 +306,7 @@ static void test_codec() {
 
 int main() {
     test_probation();
+    test_chip();
     test_streak();
     test_rollout();
     test_versions();

@@ -72,6 +72,7 @@ typedef enum {
     NV_FWUP_E_NOMEM,
     NV_FWUP_E_KEYS,        // the image would not trust our release key: it could never be updated again
     NV_FWUP_E_NOSPACE,     // no `assets` partition / the copy does not fit
+    NV_FWUP_E_CHIP,        // image built for another chip or silicon revision (rev 0.x/1.x vs 3.x)
 } nv_fwup_err_t;
 
 const char *nv_fwup_err_str(nv_fwup_err_t e);   // short English reason
@@ -127,6 +128,10 @@ int nv_fwup_key_count(void);
 // The image at `path` embeds at least one of the keys this build trusts. An image that trusts none
 // of them would accept no further update from us: it is refused like a bad signature.
 nv_fwup_err_t nv_fwup_file_trusts_us(const char *path, uint32_t size, nv_fwup_progress_cb cb, void *user);
+// The image at `path` was built for this chip and its silicon revision (the header's chip id and
+// revision range, the bootloader's own rule). NV_FWUP_E_CHIP when not, NV_FWUP_E_IO / _IMAGE when it
+// cannot be read as an ESP image.
+nv_fwup_err_t nv_fwup_file_fits_chip(const char *path);
 
 // ---- otadata ----
 // Verify state of the NEWEST otadata entry that points at `p` (the one the bootloader acts on).

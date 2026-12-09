@@ -1,0 +1,12 @@
+# NucleoOS P4 - build for ESP32-P4 chip revision 3.x (late-2026 Guition boards). Added on top of
+# sdkconfig.defaults (+ .esp32p4) by tools/build_rev3.ps1:
+#   idf.py -B build_rev3 -DSDKCONFIG=build_rev3/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.rev3" build
+# Images for rev 0.x/1.x and rev 3.x are mutually exclusive: each boots only on its own silicon, and
+# each has its own update channel (nv_ota.h). Build with ESP-IDF 5.5.6 or newer: 5.5.2's early rev-3
+# support cold-boot-fails on rev 3.2 silicon (a warm reset after flashing hides it).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP32P4_REV_MIN_300=y
+# IDF 5.5.6's rev-3 memory protection maps the PSRAM heap read/write only, and WAMR runs AOT app code
+# from PSRAM: every AOT app would die with an instruction access fault. Keep PSRAM executable, as on
+# rev 0.x/1.x builds.
+CONFIG_SPIRAM_PRE_CONFIGURE_MEMORY_PROTECTION=n

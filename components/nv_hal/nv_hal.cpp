@@ -12,6 +12,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_jd9165.h"
+#include "nv_panel_jd9165.h"
 #include "esp_lcd_touch_gt911.h"
 #include "esp_lcd_io_i2c.h"
 #include "esp_lvgl_port.h"
@@ -51,60 +52,8 @@ static volatile int16_t s_tp_mx[NV_TOUCH_MAX] = {};
 static volatile int16_t s_tp_my[NV_TOUCH_MAX] = {};
 static volatile uint8_t s_tp_cnt = 0;
 
-// --- JD9165 init sequence (from ESP32-P4 Function EV Board; verified on this panel) ---
-static const jd9165_lcd_init_cmd_t s_jd9165_init[] = {
-    {0x30, (const uint8_t[]){0x00}, 1, 0},
-    {0xF7, (const uint8_t[]){0x49, 0x61, 0x02, 0x00}, 4, 0},
-    {0x30, (const uint8_t[]){0x01}, 1, 0},
-    {0x04, (const uint8_t[]){0x0C}, 1, 0},
-    {0x05, (const uint8_t[]){0x00}, 1, 0},
-    {0x06, (const uint8_t[]){0x00}, 1, 0},
-    {0x0B, (const uint8_t[]){0x11}, 1, 0},
-    {0x17, (const uint8_t[]){0x00}, 1, 0},
-    {0x20, (const uint8_t[]){0x04}, 1, 0},
-    {0x1F, (const uint8_t[]){0x05}, 1, 0},
-    {0x23, (const uint8_t[]){0x00}, 1, 0},
-    {0x25, (const uint8_t[]){0x19}, 1, 0},
-    {0x28, (const uint8_t[]){0x18}, 1, 0},
-    {0x29, (const uint8_t[]){0x04}, 1, 0},
-    {0x2A, (const uint8_t[]){0x01}, 1, 0},
-    {0x2B, (const uint8_t[]){0x04}, 1, 0},
-    {0x2C, (const uint8_t[]){0x01}, 1, 0},
-    {0x30, (const uint8_t[]){0x02}, 1, 0},
-    {0x01, (const uint8_t[]){0x22}, 1, 0},
-    {0x03, (const uint8_t[]){0x12}, 1, 0},
-    {0x04, (const uint8_t[]){0x00}, 1, 0},
-    {0x05, (const uint8_t[]){0x64}, 1, 0},
-    {0x0A, (const uint8_t[]){0x08}, 1, 0},
-    {0x0B, (const uint8_t[]){0x0A, 0x1A, 0x0B, 0x0D, 0x0D, 0x11, 0x10, 0x06, 0x08, 0x1F, 0x1D}, 11, 0},
-    {0x0C, (const uint8_t[]){0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D}, 11, 0},
-    {0x0D, (const uint8_t[]){0x16, 0x1B, 0x0B, 0x0D, 0x0D, 0x11, 0x10, 0x07, 0x09, 0x1E, 0x1C}, 11, 0},
-    {0x0E, (const uint8_t[]){0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D}, 11, 0},
-    {0x0F, (const uint8_t[]){0x16, 0x1B, 0x0D, 0x0B, 0x0D, 0x11, 0x10, 0x1C, 0x1E, 0x09, 0x07}, 11, 0},
-    {0x10, (const uint8_t[]){0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D}, 11, 0},
-    {0x11, (const uint8_t[]){0x0A, 0x1A, 0x0D, 0x0B, 0x0D, 0x11, 0x10, 0x1D, 0x1F, 0x08, 0x06}, 11, 0},
-    {0x12, (const uint8_t[]){0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D, 0x0D}, 11, 0},
-    {0x14, (const uint8_t[]){0x00, 0x00, 0x11, 0x11}, 4, 0},
-    {0x18, (const uint8_t[]){0x99}, 1, 0},
-    {0x30, (const uint8_t[]){0x06}, 1, 0},
-    {0x12, (const uint8_t[]){0x36, 0x2C, 0x2E, 0x3C, 0x38, 0x35, 0x35, 0x32, 0x2E, 0x1D, 0x2B, 0x21, 0x16, 0x29}, 14, 0},
-    {0x13, (const uint8_t[]){0x36, 0x2C, 0x2E, 0x3C, 0x38, 0x35, 0x35, 0x32, 0x2E, 0x1D, 0x2B, 0x21, 0x16, 0x29}, 14, 0},
-    {0x30, (const uint8_t[]){0x0A}, 1, 0},
-    {0x02, (const uint8_t[]){0x4F}, 1, 0},
-    {0x0B, (const uint8_t[]){0x40}, 1, 0},
-    {0x12, (const uint8_t[]){0x3E}, 1, 0},
-    {0x13, (const uint8_t[]){0x78}, 1, 0},
-    {0x30, (const uint8_t[]){0x0D}, 1, 0},
-    {0x0D, (const uint8_t[]){0x04}, 1, 0},
-    {0x10, (const uint8_t[]){0x0C}, 1, 0},
-    {0x11, (const uint8_t[]){0x0C}, 1, 0},
-    {0x12, (const uint8_t[]){0x0C}, 1, 0},
-    {0x13, (const uint8_t[]){0x0C}, 1, 0},
-    {0x30, (const uint8_t[]){0x00}, 1, 0},
-    {0x3A, (const uint8_t[]){0x55}, 1, 0},
-    {0x11, (const uint8_t[]){0x00}, 1, 120},
-    {0x29, (const uint8_t[]){0x00}, 1, 20},
-};
+// The JD9165 init table, reset pin and timings are the panel profile in nv_panel_jd9165.h (shared with
+// recovery; one profile per chip-revision build).
 
 // ---------------------------------------------------------------- backlight
 void nv_hal_backlight_set(int percent) {
@@ -151,7 +100,7 @@ static esp_lcd_panel_handle_t display_init(esp_lcd_panel_io_handle_t *out_io) {
     esp_lcd_dsi_bus_config_t bus = {};
     bus.bus_id = 0;
     bus.num_data_lanes = NV_MIPI_DSI_LANES;
-    bus.phy_clk_src = MIPI_DSI_PHY_CLK_SRC_DEFAULT;
+    bus.phy_clk_src = NV_PANEL_PHY_CLK_SRC;
     bus.lane_bit_rate_mbps = NV_MIPI_LANE_MBPS;
     if (esp_lcd_new_dsi_bus(&bus, &s_dsi_bus) != ESP_OK) {
         NV_LOGE(TAG, "DSI bus create failed");
@@ -170,7 +119,7 @@ static esp_lcd_panel_handle_t display_init(esp_lcd_panel_io_handle_t *out_io) {
     esp_lcd_dpi_panel_config_t dpi = {};
     dpi.virtual_channel = 0;
     dpi.dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT;
-    dpi.dpi_clock_freq_mhz = NV_DPI_CLK_MHZ;
+    dpi.dpi_clock_freq_mhz = NV_PANEL_DPI_MHZ;
     dpi.pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565;
     dpi.in_color_format = LCD_COLOR_FMT_RGB565;
     dpi.out_color_format = LCD_COLOR_FMT_RGB565;
@@ -179,22 +128,22 @@ static esp_lcd_panel_handle_t display_init(esp_lcd_panel_io_handle_t *out_io) {
     dpi.num_fbs = 2;
     dpi.video_timing.h_size = NV_LCD_H_RES;
     dpi.video_timing.v_size = NV_LCD_V_RES;
-    dpi.video_timing.hsync_pulse_width = 20;
-    dpi.video_timing.hsync_back_porch = 160;
-    dpi.video_timing.hsync_front_porch = 160;
-    dpi.video_timing.vsync_pulse_width = 2;
-    dpi.video_timing.vsync_back_porch = 21;
-    dpi.video_timing.vsync_front_porch = 12;
+    dpi.video_timing.hsync_pulse_width = NV_PANEL_HSYNC_PULSE;
+    dpi.video_timing.hsync_back_porch = NV_PANEL_HSYNC_BACK;
+    dpi.video_timing.hsync_front_porch = NV_PANEL_HSYNC_FRONT;
+    dpi.video_timing.vsync_pulse_width = NV_PANEL_VSYNC_PULSE;
+    dpi.video_timing.vsync_back_porch = NV_PANEL_VSYNC_BACK;
+    dpi.video_timing.vsync_front_porch = NV_PANEL_VSYNC_FRONT;
     dpi.flags.use_dma2d = 1;
 
     jd9165_vendor_config_t vendor = {};
-    vendor.init_cmds = s_jd9165_init;
-    vendor.init_cmds_size = sizeof(s_jd9165_init) / sizeof(s_jd9165_init[0]);
+    vendor.init_cmds = kNvPanelInit;
+    vendor.init_cmds_size = sizeof(kNvPanelInit) / sizeof(kNvPanelInit[0]);
     vendor.mipi_config.dsi_bus = s_dsi_bus;
     vendor.mipi_config.dpi_config = &dpi;
 
     esp_lcd_panel_dev_config_t pcfg = {};
-    pcfg.reset_gpio_num = NV_PIN_LCD_RESET;
+    pcfg.reset_gpio_num = NV_PANEL_RESET_GPIO;
     pcfg.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
     pcfg.data_endian = LCD_RGB_DATA_ENDIAN_LITTLE;
     pcfg.bits_per_pixel = 16;

@@ -29,6 +29,7 @@
 //   * an update is never armed while the running image is still on probation, and an image that
 //     would not trust our release key is refused.
 #pragma once
+#include "sdkconfig.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -50,11 +51,21 @@ typedef enum {
 // Where updates come from unless Settings says otherwise: the GitHub Pages distribution repo
 // (indecenti/nucleoos-p4-store, published by tools/dist.py). A local server for tests is still
 // just a URL typed in Settings → Update, e.g. http://<PC-IP>:8080/manifest.json.
+// Chip revision 3.x builds (sdkconfig.defaults.rev3) have their own channel: an image for the other
+// silicon family never boots (nv_fwup_file_fits_chip refuses it anyway, before the slot is touched).
+#if CONFIG_ESP32P4_SELECTS_REV_LESS_V3
 #define NV_OTA_DEFAULT_URL "https://indecenti.github.io/nucleoos-p4-store/ota/v2/manifest.json"
+#else
+#define NV_OTA_DEFAULT_URL "https://indecenti.github.io/nucleoos-p4-store/ota/v2-rev3/manifest.json"
+#endif
 // Layout-v1 (dual 4.5 MB slots) channel: its images must never reach a v2 board and vice versa.
 #define NV_OTA_LEGACY_URL  "https://indecenti.github.io/nucleoos-p4-store/ota/manifest.json"
 
+#if CONFIG_ESP32P4_SELECTS_REV_LESS_V3
 #define NV_OTA_BETA_URL    "https://indecenti.github.io/nucleoos-p4-store/ota/v2/beta/manifest.json"
+#else
+#define NV_OTA_BETA_URL    "https://indecenti.github.io/nucleoos-p4-store/ota/v2-rev3/beta/manifest.json"
+#endif
 
 // FIRST thing in app_main (before anything that could crash): count this boot in the crash streak,
 // pick normal / safe mode, and hand over to recovery when the system keeps crashing and a safety copy

@@ -35,38 +35,70 @@
   a { color:var(--accent); }
   ol li, ul li { margin: 4px 0; }
   footer { color:var(--muted); font-size:14px; margin-top:40px; border-top:1px solid var(--line); padding-top:16px; }
-  [data-l="it"] { display:none; }
-  html[lang="it"] [data-l="en"] { display:none; }
-  html[lang="it"] [data-l="it"] { display:revert; }
+  /* One block per language; the page language picks which ones show (English when unknown). */
+  [data-l] { display:none; }
+  html[lang="en"] [data-l="en"], html[lang="it"] [data-l="it"], html[lang="es"] [data-l="es"],
+  html[lang="fr"] [data-l="fr"], html[lang="de"] [data-l="de"], html[lang="zh"] [data-l="zh"] { display:revert; }
 </style>
 </head>
 <body>
 <main>
-  <div class="lang"><button data-set="en">EN</button>·<button data-set="it">IT</button></div>
+  <div class="lang"><button data-set="en">EN</button>·<button data-set="it">IT</button>·<button data-set="es">ES</button>·<button data-set="fr">FR</button>·<button data-set="de">DE</button>·<button data-set="zh">中文</button></div>
 
   <h1 data-l="en">Install NucleoOS P4 on the Guition JC1060P470C</h1>
   <h1 data-l="it">Installa NucleoOS P4 sulla Guition JC1060P470C</h1>
+  <h1 data-l="es">Instala NucleoOS P4 en la Guition JC1060P470C</h1>
+  <h1 data-l="fr">Installer NucleoOS P4 sur la Guition JC1060P470C</h1>
+  <h1 data-l="de">NucleoOS P4 auf der Guition JC1060P470C installieren</h1>
+  <h1 data-l="zh">在 Guition JC1060P470C 上安装 NucleoOS P4</h1>
   <p class="sub" data-l="en">Custom OS for the Guition ESP32-P4 7" 1024×600 touchscreen (JC1060P470C_I_W). Flash it from this page: no ESP-IDF, nothing to build.</p>
   <p class="sub" data-l="it">OS personalizzato per il display Guition ESP32-P4 7" 1024×600 (JC1060P470C_I_W). Si installa da questa pagina: niente ESP-IDF, niente da compilare.</p>
+  <p class="sub" data-l="es">Sistema operativo para la pantalla táctil Guition ESP32-P4 de 7" y 1024×600 (JC1060P470C_I_W). Se instala desde esta página: sin ESP-IDF, sin compilar nada.</p>
+  <p class="sub" data-l="fr">Système d'exploitation pour l'écran tactile Guition ESP32-P4 7" 1024×600 (JC1060P470C_I_W). Il s'installe depuis cette page : pas d'ESP-IDF, rien à compiler.</p>
+  <p class="sub" data-l="de">Eigenes Betriebssystem für den Guition ESP32-P4 7"-Touchscreen mit 1024×600 (JC1060P470C_I_W). Installation direkt von dieser Seite: kein ESP-IDF, nichts zu kompilieren.</p>
+  <p class="sub" data-l="zh">适用于 Guition ESP32-P4 7 英寸 1024×600 触摸屏（JC1060P470C_I_W）的操作系统。直接在本页安装：无需 ESP-IDF，无需编译。</p>
 
   <img class="shot" src="https://raw.githubusercontent.com/indecenti/NucleoOS-P4/main/docs/screenshots/home.jpg" alt="NucleoOS P4 launcher on the Guition JC1060P470C" width="1024" height="600">
 
   <div class="warn">
-    <p data-l="en" style="margin:0"><b>Check the chip revision first.</b> This build runs on ESP32-P4 <b>v0.x / v1.x</b> silicon (the boards sold so far). esptool and the flasher log print it as “ESP32-P4 (revision v1.0)”. On a v3.x chip the bootloader refuses to start. Nothing breaks, and you can flash the stock firmware back.</p>
-    <p data-l="it" style="margin:0"><b>Controlla prima la revisione del chip.</b> Questa build gira su ESP32-P4 <b>v0.x / v1.x</b> (le board vendute finora). esptool e il log del flasher la mostrano come “ESP32-P4 (revision v1.0)”. Su un chip v3.x il bootloader non parte: non si rompe niente, puoi rimettere il firmware originale.</p>
+    <p data-l="en" style="margin:0"><b>Check the chip revision first.</b> This build runs on ESP32-P4 <b>v0.x / v1.x</b> silicon (the boards sold until late 2026). esptool and the flasher log print it as “ESP32-P4 (revision v1.0)”. On a v3.x chip it does not start: nothing breaks, and you can flash another build.</p>
+    <p data-l="it" style="margin:0"><b>Controlla prima la revisione del chip.</b> Questa build gira su ESP32-P4 <b>v0.x / v1.x</b> (le board vendute fino a fine 2026). esptool e il log del flasher la mostrano come “ESP32-P4 (revision v1.0)”. Su un chip v3.x non parte: non si rompe niente, puoi installare un'altra build.</p>
+    <p data-l="es" style="margin:0"><b>Comprueba primero la revisión del chip.</b> Esta versión funciona en ESP32-P4 <b>v0.x / v1.x</b> (las placas vendidas hasta finales de 2026). esptool y el registro del instalador la muestran como “ESP32-P4 (revision v1.0)”. En un chip v3.x no arranca: no se rompe nada y puedes instalar otra versión.</p>
+    <p data-l="fr" style="margin:0"><b>Vérifiez d'abord la révision de la puce.</b> Cette version fonctionne sur ESP32-P4 <b>v0.x / v1.x</b> (les cartes vendues jusqu'à fin 2026). esptool et le journal de l'installateur l'affichent comme « ESP32-P4 (revision v1.0) ». Sur une puce v3.x elle ne démarre pas : rien ne casse, vous pouvez installer une autre version.</p>
+    <p data-l="de" style="margin:0"><b>Zuerst die Chip-Revision prüfen.</b> Dieser Build läuft auf ESP32-P4 <b>v0.x / v1.x</b> (die bis Ende 2026 verkauften Boards). esptool und das Flasher-Protokoll zeigen sie als „ESP32-P4 (revision v1.0)“. Auf einem v3.x-Chip startet er nicht: Es geht nichts kaputt, Sie können einen anderen Build installieren.</p>
+    <p data-l="zh" style="margin:0"><b>请先确认芯片版本。</b>此版本适用于 ESP32-P4 <b>v0.x / v1.x</b>（2026 年底之前销售的板子）。esptool 和刷写日志会显示为 “ESP32-P4 (revision v1.0)”。在 v3.x 芯片上无法启动：不会损坏任何东西，可以改装其他版本。</p>
   </div>
 
   <div class="install">
     <esp-web-install-button manifest="manifest.json">
-      <button slot="activate"><span data-l="en">Connect &amp; install</span><span data-l="it">Collega e installa</span></button>
-      <span slot="unsupported"><span data-l="en">This browser can't talk to serial ports. Use Chrome or Edge on a desktop computer.</span><span data-l="it">Questo browser non accede alle porte seriali. Usa Chrome o Edge su computer.</span></span>
-      <span slot="not-allowed"><span data-l="en">The flasher needs HTTPS.</span><span data-l="it">Il flasher richiede HTTPS.</span></span>
+      <button slot="activate"><span data-l="en">Connect &amp; install</span><span data-l="it">Collega e installa</span><span data-l="es">Conectar e instalar</span><span data-l="fr">Connecter et installer</span><span data-l="de">Verbinden und installieren</span><span data-l="zh">连接并安装</span></button>
+      <span slot="unsupported"><span data-l="en">This browser can't talk to serial ports. Use Chrome or Edge on a desktop computer.</span><span data-l="it">Questo browser non accede alle porte seriali. Usa Chrome o Edge su computer.</span><span data-l="es">Este navegador no accede a los puertos serie. Usa Chrome o Edge en un ordenador.</span><span data-l="fr">Ce navigateur n'accède pas aux ports série. Utilisez Chrome ou Edge sur un ordinateur.</span><span data-l="de">Dieser Browser kann nicht auf serielle Ports zugreifen. Chrome oder Edge auf einem Computer verwenden.</span><span data-l="zh">此浏览器无法访问串口。请在电脑上使用 Chrome 或 Edge。</span></span>
+      <span slot="not-allowed"><span data-l="en">The flasher needs HTTPS.</span><span data-l="it">Il flasher richiede HTTPS.</span><span data-l="es">El instalador necesita HTTPS.</span><span data-l="fr">L'installateur nécessite HTTPS.</span><span data-l="de">Der Flasher braucht HTTPS.</span><span data-l="zh">刷写工具需要 HTTPS。</span></span>
     </esp-web-install-button>
     <p class="ver" id="ver"></p>
   </div>
 
+  <div class="install" id="rev3" hidden>
+    <p data-l="en"><b>Chip revision v3.x?</b> (late-2026 boards, “ESP32-P4 (revision v3.2)”) Use this build instead:</p>
+    <p data-l="it"><b>Chip revisione v3.x?</b> (board di fine 2026, “ESP32-P4 (revision v3.2)”) Usa invece questa build:</p>
+    <p data-l="es"><b>¿Chip revisión v3.x?</b> (placas de finales de 2026, “ESP32-P4 (revision v3.2)”) Usa esta versión:</p>
+    <p data-l="fr"><b>Puce révision v3.x ?</b> (cartes de fin 2026, « ESP32-P4 (revision v3.2) ») Utilisez plutôt cette version :</p>
+    <p data-l="de"><b>Chip-Revision v3.x?</b> (Boards ab Ende 2026, „ESP32-P4 (revision v3.2)“) Dann diesen Build verwenden:</p>
+    <p data-l="zh"><b>芯片版本是 v3.x？</b>（2026 年底的板子，“ESP32-P4 (revision v3.2)”）请改用此版本：</p>
+    <esp-web-install-button manifest="rev3/manifest.json">
+      <button slot="activate"><span data-l="en">Connect &amp; install (chip rev 3.x)</span><span data-l="it">Collega e installa (chip rev 3.x)</span><span data-l="es">Conectar e instalar (chip rev 3.x)</span><span data-l="fr">Connecter et installer (puce rév. 3.x)</span><span data-l="de">Verbinden und installieren (Chip-Rev. 3.x)</span><span data-l="zh">连接并安装（芯片 rev 3.x）</span></button>
+      <span slot="unsupported"><span data-l="en">This browser can't talk to serial ports. Use Chrome or Edge on a desktop computer.</span><span data-l="it">Questo browser non accede alle porte seriali. Usa Chrome o Edge su computer.</span><span data-l="es">Este navegador no accede a los puertos serie. Usa Chrome o Edge en un ordenador.</span><span data-l="fr">Ce navigateur n'accède pas aux ports série. Utilisez Chrome ou Edge sur un ordinateur.</span><span data-l="de">Dieser Browser kann nicht auf serielle Ports zugreifen. Chrome oder Edge auf einem Computer verwenden.</span><span data-l="zh">此浏览器无法访问串口。请在电脑上使用 Chrome 或 Edge。</span></span>
+      <span slot="not-allowed"><span data-l="en">The flasher needs HTTPS.</span><span data-l="it">Il flasher richiede HTTPS.</span><span data-l="es">El instalador necesita HTTPS.</span><span data-l="fr">L'installateur nécessite HTTPS.</span><span data-l="de">Der Flasher braucht HTTPS.</span><span data-l="zh">刷写工具需要 HTTPS。</span></span>
+    </esp-web-install-button>
+    <p class="ver" id="ver3"></p>
+  </div>
+
   <h2 data-l="en">Steps</h2>
   <h2 data-l="it">Passi</h2>
+  <h2 data-l="es">Pasos</h2>
+  <h2 data-l="fr">Étapes</h2>
+  <h2 data-l="de">Schritte</h2>
+  <h2 data-l="zh">步骤</h2>
   <ol data-l="en">
     <li>Plug the board into the computer with a <b>data</b> USB-C cable, on the port that shows up as a serial port (COMx on Windows, /dev/ttyUSB* or ttyACM* on Linux/macOS).</li>
     <li>Press <b>Connect &amp; install</b>, pick the port, confirm. Tick <i>Erase device</i> on the first install to clear the stock firmware's settings.</li>
@@ -79,38 +111,85 @@
     <li>Aspetta qualche minuto. Se la connessione scade, tieni premuto <b>BOOT</b>, premi <b>RST</b>, rilascia BOOT e riprova.</li>
     <li>La board si riavvia in NucleoOS. Collega il Wi-Fi da <b>Impostazioni → Wi-Fi</b>: da lì in poi si aggiorna da sola via OTA (serve la microSD inserita: l'aggiornamento viene scaricato prima sulla scheda).</li>
   </ol>
+  <ol data-l="es">
+    <li>Conecta la placa al ordenador con un cable USB-C <b>de datos</b>, en el puerto que aparece como puerto serie (COMx en Windows, /dev/ttyUSB* o ttyACM* en Linux/macOS).</li>
+    <li>Pulsa <b>Conectar e instalar</b>, elige el puerto y confirma. En la primera instalación marca <i>Erase device</i> para borrar los ajustes del firmware original.</li>
+    <li>Espera unos minutos. Si la conexión caduca, mantén pulsado <b>BOOT</b>, pulsa <b>RST</b>, suelta BOOT y vuelve a intentarlo.</li>
+    <li>La placa se reinicia en NucleoOS. Conéctate al Wi-Fi en <b>Ajustes → Wi-Fi</b>: a partir de entonces se actualiza sola por OTA (necesita una microSD: la actualización se descarga primero en la tarjeta).</li>
+  </ol>
+  <ol data-l="fr">
+    <li>Branchez la carte à l'ordinateur avec un câble USB-C <b>de données</b>, sur le port qui apparaît comme port série (COMx sous Windows, /dev/ttyUSB* ou ttyACM* sous Linux/macOS).</li>
+    <li>Appuyez sur <b>Connecter et installer</b>, choisissez le port, confirmez. À la première installation, cochez <i>Erase device</i> pour effacer les réglages du firmware d'origine.</li>
+    <li>Patientez quelques minutes. Si la connexion expire, maintenez <b>BOOT</b>, appuyez sur <b>RST</b>, relâchez BOOT et réessayez.</li>
+    <li>La carte redémarre sous NucleoOS. Connectez le Wi-Fi dans <b>Réglages → Wi-Fi</b> : elle se met ensuite à jour toute seule par OTA (une microSD doit être insérée : la mise à jour est d'abord téléchargée sur la carte).</li>
+  </ol>
+  <ol data-l="de">
+    <li>Das Board mit einem USB-C-<b>Datenkabel</b> an den Computer anschließen, an dem Port, der als serieller Port erscheint (COMx unter Windows, /dev/ttyUSB* oder ttyACM* unter Linux/macOS).</li>
+    <li><b>Verbinden und installieren</b> drücken, den Port wählen, bestätigen. Bei der ersten Installation <i>Erase device</i> anhaken, um die Einstellungen der Original-Firmware zu löschen.</li>
+    <li>Ein paar Minuten warten. Bricht die Verbindung ab: <b>BOOT</b> gedrückt halten, <b>RST</b> antippen, BOOT loslassen und erneut versuchen.</li>
+    <li>Das Board startet in NucleoOS neu. WLAN unter <b>Einstellungen → WLAN</b> verbinden: danach aktualisiert es sich selbst per OTA (eine microSD muss eingesteckt sein: Updates werden zuerst auf die Karte geladen).</li>
+  </ol>
+  <ol data-l="zh">
+    <li>用支持<b>数据传输</b>的 USB-C 线把板子连到电脑，接在显示为串口的那个接口上（Windows 上为 COMx，Linux/macOS 上为 /dev/ttyUSB* 或 ttyACM*）。</li>
+    <li>点击<b>连接并安装</b>，选择串口并确认。首次安装时勾选 <i>Erase device</i>，清除原厂固件的设置。</li>
+    <li>等待几分钟。如果连接超时，按住 <b>BOOT</b>，按一下 <b>RST</b>，松开 BOOT 后重试。</li>
+    <li>板子会重启进入 NucleoOS。在<b>设置 → Wi-Fi</b> 中连接 Wi-Fi：之后它会通过 OTA 自动更新（需要插入 microSD：更新会先下载到卡上）。</li>
+  </ol>
 
   <h2 data-l="en">microSD card</h2>
   <h2 data-l="it">Scheda microSD</h2>
+  <h2 data-l="es">Tarjeta microSD</h2>
+  <h2 data-l="fr">Carte microSD</h2>
+  <h2 data-l="de">microSD-Karte</h2>
+  <h2 data-l="zh">microSD 卡</h2>
   <p data-l="en">The OS boots without a card, but OTA updates, apps, photos, music and the web companion need a FAT32 microSD. Apps and games install from the built-in <b>Store</b>. For the web companion (a desktop-like OS in your browser, served by the board) unzip <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">nucleoos-p4-sdcard.zip</a> to the root of the card.</p>
   <p data-l="it">L'OS parte anche senza scheda, ma aggiornamenti OTA, app, foto, musica e web companion richiedono una microSD FAT32. App e giochi si installano dallo <b>Store</b> integrato. Per il web companion (un desktop nel browser servito dalla board) scompatta <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">nucleoos-p4-sdcard.zip</a> nella radice della scheda.</p>
+  <p data-l="es">El sistema arranca sin tarjeta, pero las actualizaciones OTA, las apps, las fotos, la música y el web companion necesitan una microSD FAT32. Apps y juegos se instalan desde la <b>Store</b> integrada. Para el web companion (un escritorio en el navegador servido por la placa) descomprime <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">nucleoos-p4-sdcard.zip</a> en la raíz de la tarjeta.</p>
+  <p data-l="fr">Le système démarre sans carte, mais les mises à jour OTA, les apps, les photos, la musique et le web companion nécessitent une microSD FAT32. Apps et jeux s'installent depuis le <b>Store</b> intégré. Pour le web companion (un bureau dans le navigateur servi par la carte), décompressez <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">nucleoos-p4-sdcard.zip</a> à la racine de la carte.</p>
+  <p data-l="de">Das System startet auch ohne Karte, aber OTA-Updates, Apps, Fotos, Musik und der Web Companion brauchen eine FAT32-microSD. Apps und Spiele werden aus dem eingebauten <b>Store</b> installiert. Für den Web Companion (ein Desktop im Browser, vom Board bereitgestellt) <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">nucleoos-p4-sdcard.zip</a> ins Hauptverzeichnis der Karte entpacken.</p>
+  <p data-l="zh">系统没有卡也能启动，但 OTA 更新、应用、照片、音乐和 web companion 需要 FAT32 格式的 microSD。应用和游戏从内置<b>商店</b>安装。如需 web companion（由板子提供、在浏览器中运行的桌面），请把 <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">nucleoos-p4-sdcard.zip</a> 解压到卡的根目录。</p>
 
   <h2 data-l="en">Without the browser</h2>
   <h2 data-l="it">Senza browser</h2>
-  <p data-l="en">Download the single factory image from the <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">latest release</a> and write it at offset 0 (this wipes the board's settings):</p>
-  <p data-l="it">Scarica l'immagine factory unica dall'<a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">ultima release</a> e scrivila all'offset 0 (cancella le impostazioni della board):</p>
+  <h2 data-l="es">Sin navegador</h2>
+  <h2 data-l="fr">Sans navigateur</h2>
+  <h2 data-l="de">Ohne Browser</h2>
+  <h2 data-l="zh">不用浏览器</h2>
+  <p data-l="en">Download the single factory image from the <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">latest release</a> (the <code>rev3</code> one for a v3.x chip) and write it at offset 0 (this wipes the board's settings):</p>
+  <p data-l="it">Scarica l'immagine factory unica dall'<a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">ultima release</a> (quella <code>rev3</code> per un chip v3.x) e scrivila all'offset 0 (cancella le impostazioni della board):</p>
+  <p data-l="es">Descarga la imagen factory única de la <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">última versión</a> (la <code>rev3</code> para un chip v3.x) y escríbela en el offset 0 (borra los ajustes de la placa):</p>
+  <p data-l="fr">Téléchargez l'image factory unique de la <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">dernière version</a> (celle en <code>rev3</code> pour une puce v3.x) et écrivez-la à l'offset 0 (cela efface les réglages de la carte) :</p>
+  <p data-l="de">Das einzelne Factory-Image aus dem <a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">neuesten Release</a> laden (das <code>rev3</code>-Image für einen v3.x-Chip) und an Offset 0 schreiben (löscht die Einstellungen des Boards):</p>
+  <p data-l="zh">从<a href="https://github.com/indecenti/NucleoOS-P4/releases/latest">最新版本</a>下载单个 factory 镜像（v3.x 芯片请用带 <code>rev3</code> 的那个），写入偏移 0（会清除板子的设置）：</p>
   <pre>pip install esptool
 esptool.py --chip esp32p4 -b 921600 write_flash 0x0 nucleoos-p4-&lt;version&gt;-jc1060p470c-factory.bin</pre>
 
   <footer>
     <a href="https://github.com/indecenti/NucleoOS-P4">NucleoOS P4 on GitHub</a> ·
     <a href="../">App store</a> ·
-    <span data-l="en">Free for noncommercial use (PolyForm Noncommercial 1.0.0).</span><span data-l="it">Gratis per uso non commerciale (PolyForm Noncommercial 1.0.0).</span>
+    <span data-l="en">Free for noncommercial use (PolyForm Noncommercial 1.0.0).</span><span data-l="it">Gratis per uso non commerciale (PolyForm Noncommercial 1.0.0).</span><span data-l="es">Gratis para uso no comercial (PolyForm Noncommercial 1.0.0).</span><span data-l="fr">Gratuit pour un usage non commercial (PolyForm Noncommercial 1.0.0).</span><span data-l="de">Kostenlos für nicht-kommerzielle Nutzung (PolyForm Noncommercial 1.0.0).</span><span data-l="zh">非商业用途免费（PolyForm Noncommercial 1.0.0）。</span>
   </footer>
 </main>
 <script>
   const root = document.documentElement;
+  const LANGS = ['en', 'it', 'es', 'fr', 'de', 'zh'];
   const set = l => {
+    if (!LANGS.includes(l)) l = 'en';
     root.lang = l;
     document.querySelectorAll('.lang button').forEach(b => b.setAttribute('aria-pressed', b.dataset.set === l));
     try { localStorage.setItem('nv-flash-lang', l); } catch (e) {}
   };
   let saved = null;
   try { saved = localStorage.getItem('nv-flash-lang'); } catch (e) {}
-  set(saved || ((navigator.language || '').toLowerCase().startsWith('it') ? 'it' : 'en'));
+  set(saved || (navigator.language || 'en').toLowerCase().slice(0, 2));
   document.querySelectorAll('.lang button').forEach(b => b.onclick = () => set(b.dataset.set));
   fetch('manifest.json', { cache: 'no-store' }).then(r => r.json()).then(m => {
     document.getElementById('ver').textContent = 'NucleoOS P4 ' + m.version + ' · ESP32-P4';
+  }).catch(() => {});
+  // The chip revision 3.x build (flash/rev3/), offered only once it is published.
+  fetch('rev3/manifest.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()).then(m => {
+    document.getElementById('ver3').textContent = 'NucleoOS P4 ' + m.version + ' · ESP32-P4 v3.x';
+    document.getElementById('rev3').hidden = false;
   }).catch(() => {});
 </script>
 </body>

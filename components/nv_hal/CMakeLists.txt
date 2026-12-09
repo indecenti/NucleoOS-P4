@@ -25,6 +25,7 @@ idf_component_register(
         lvgl
         esp_lvgl_port
         esp_lcd_jd9165
+        nv_panel
         esp_lcd_touch_gt911
         esp_lcd
         esp_driver_jpeg

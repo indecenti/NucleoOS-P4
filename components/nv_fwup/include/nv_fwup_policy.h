@@ -146,4 +146,20 @@ void lkg_seal(LkgHeader *h);
 // Valid header whose stored bytes fit in a partition of `part_size`.
 bool lkg_valid(const LkgHeader &h, uint32_t part_size);
 
+// ------------------------------------------------------------------ chip revision
+// An ESP app image names, in its 24-byte header (esp_image_header_t), the chip it was built for and
+// the silicon revisions it runs on (major*100 + minor). Builds for ESP32-P4 rev 0.x/1.x and rev 3.x
+// exclude each other: an image for the other family would be installed, fail at the bootloader and
+// have to be rolled back. The updater refuses it before a byte of the slot is touched.
+struct ImageChip {
+    uint16_t chip_id;
+    uint16_t min_rev_full;
+    uint16_t max_rev_full;
+};
+constexpr size_t kImageHeaderSize = 24;
+// false: not an ESP image header (bad magic or too short).
+bool image_chip(const uint8_t *hdr, size_t n, ImageChip *out);
+// The image runs on this chip (id) and silicon revision.
+bool chip_fits(const ImageChip &img, uint16_t chip_id, uint16_t chip_rev_full);
+
 }  // namespace nv_fwup_policy

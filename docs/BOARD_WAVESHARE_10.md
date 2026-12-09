@@ -78,6 +78,7 @@ Waveshare builds differently for **P4 v1.x** and **v3.x**:
 - DSI PHY clock: `MIPI_DSI_PHY_CLK_SRC_DEFAULT` (< v3) or `MIPI_DSI_PHY_PLLREF_CLK_SRC_DEFAULT` (v3).
 
 When the board arrives, the revision must be read (`esptool chip_id`) before the first flash.
+The Guition firmware already has both flavors: `sdkconfig.defaults.rev3` and `components/nv_panel`.
 
 ## Porting work
 

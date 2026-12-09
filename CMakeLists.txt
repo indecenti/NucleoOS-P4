@@ -55,13 +55,21 @@ include(ExternalProject)
 idf_build_get_property(rec_python PYTHON)
 idf_build_get_property(rec_idf_path IDF_PATH)
 set(REC_BUILD_DIR "${CMAKE_BINARY_DIR}/recovery")
+# Recovery runs on the same silicon as the firmware: a rev 3.x firmware build (sdkconfig.defaults.rev3)
+# gets a rev 3.x recovery.
+set(REC_DEFAULTS "${CMAKE_CURRENT_SOURCE_DIR}/recovery/sdkconfig.defaults")
+if(NOT CONFIG_ESP32P4_SELECTS_REV_LESS_V3)
+    list(APPEND REC_DEFAULTS "${CMAKE_CURRENT_SOURCE_DIR}/recovery/sdkconfig.defaults.rev3")
+endif()
+string(REPLACE ";" "|" REC_DEFAULTS_ARG "${REC_DEFAULTS}")
 externalproject_add(recovery_app
+    LIST_SEPARATOR |
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/recovery"
     BINARY_DIR "${REC_BUILD_DIR}"
     CMAKE_ARGS -DIDF_TARGET=${IDF_TARGET} -DIDF_PATH=${rec_idf_path}
                -DPYTHON_DEPS_CHECKED=1 -DPYTHON=${rec_python}
                -DSDKCONFIG=${REC_BUILD_DIR}/sdkconfig
-               -DSDKCONFIG_DEFAULTS=${CMAKE_CURRENT_SOURCE_DIR}/recovery/sdkconfig.defaults
+               -DSDKCONFIG_DEFAULTS=${REC_DEFAULTS_ARG}
                -DNV_FWUP_PUBKEY=${NV_FWUP_PUBKEY}
     INSTALL_COMMAND ""
     BUILD_ALWAYS 1

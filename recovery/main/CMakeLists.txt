@@ -3,6 +3,7 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES
         nv_fwup
+        nv_panel
         app_update
         bootloader_support
         esp_driver_ledc

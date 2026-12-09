@@ -1,0 +1,5 @@
+# Recovery for ESP32-P4 chip revision 3.x: added on top of sdkconfig.defaults by the top-level build
+# when the firmware itself is a rev 3.x build (see ../sdkconfig.defaults.rev3).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP32P4_REV_MIN_300=y
+CONFIG_SPIRAM_PRE_CONFIGURE_MEMORY_PROTECTION=n

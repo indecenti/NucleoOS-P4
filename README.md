@@ -77,8 +77,9 @@ Prefer the command line? Each [release](https://github.com/indecenti/NucleoOS-P4
 has a single factory image:
 `esptool.py --chip esp32p4 write_flash 0x0 nucleoos-p4-<version>-jc1060p470c-factory.bin`
 
-> Needs an ESP32-P4 chip revision v0.x/v1.x, which covers every board sold so far. On a v3 chip
-> the bootloader won't start, and the stock firmware can be flashed back.
+> These images need an ESP32-P4 chip revision v0.x/v1.x. The late-2026 boards with a **v3.x** chip
+> (and a new panel batch) need the rev 3.x build: its own button in the web flasher and its own
+> files in the release, once published. Each build simply does not start on the other silicon.
 
 **New here? Read the [user guide](docs/USER_GUIDE.md)**: every feature, step by step.
 
@@ -323,9 +324,11 @@ the pairing.
   shared builds.
 - The **web companion is plain HTTP** on your LAN, protected by pairing.
 - The CPU runs at 360 MHz: this board does not boot reliably at 400 MHz.
-- **ESP32-P4 chip revision 3.x is not supported yet**: the firmware is built for revisions 0.1 to 1.99, so
-  boards with a newer chip (for example the ESP32-P4-Function-EV-Board, v3.2) fail at the bootloader.
-  Support is being worked on; test builds are shared in the Discord channel below.
+- **ESP32-P4 chip revision 3.x** needs its own build (`sdkconfig.defaults.rev3`, ESP-IDF 5.5.6 or
+  newer, `tools/build_rev3.ps1`): chip rev >= 3.0, the panel profile of the new glass batch
+  (`components/nv_panel`), its own update channel. A rev 3.x board refuses images built for v0.x/v1.x
+  and vice versa. Verified by the community on a JC1060P470C_I rev 3.2
+  ([#2](https://github.com/indecenti/NucleoOS-P4/issues/2)); our own test board is rev 1.0.
 - Experimental features are marked in [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Community and support

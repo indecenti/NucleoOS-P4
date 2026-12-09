@@ -10,7 +10,9 @@
 #   ota/manifest.json     flash layout v1 (dual 4.5 MB slots) - frozen; tells v1 boards to reinstall
 #   ota/v2/manifest.json  flash layout v2 (recovery + 10 MB system); ota/v2/<version>.json per release
 #   ota/v2/beta/manifest.json  the beta channel of layout v2 (devices that chose it); never the flasher
-# The web flasher (flash/) always installs the newest layout.
+#   ota/v2-rev3/[beta/]manifest.json  the same for ESP32-P4 chip revision 3.x builds (release asset
+#                         nucleos-anima-rev3.bin, served as ota/nucleos-anima-<version>-rev3.bin)
+# The web flasher (flash/) always installs the newest layout; flash/rev3/ the rev 3.x build.
 name: pages
 
 on:
@@ -45,18 +47,19 @@ jobs:
           rsync -a --exclude .git --exclude .github --exclude _site ./ _site/
           mkdir -p _site/ota
           # Copy the image a channel manifest names into _site/ota/, verified. Prints its file name.
+          # $2: "" for rev 0.x/1.x images, "-rev3" for chip revision 3.x ones (asset nucleos-anima-rev3.bin).
           fetch_image() {
-            local man=$1 ver sha file
+            local man=$1 sfx=${2:-} ver sha file
             ver=$(jq -r .version "$man")
             sha=$(jq -r .sha256 "$man")
-            file="nucleos-anima-$ver.bin"
+            file="nucleos-anima-$ver$sfx.bin"
             jq -e --arg f "/ota/$file" '.url | endswith($f)' "$man" > /dev/null \
               || { echo "$man: url must end in /ota/$file" >&2; exit 1; }
             if [ ! -f "_site/ota/$file" ]; then
               gh release download "v$ver" --repo "$GITHUB_REPOSITORY" \
-                --pattern nucleos-anima.bin --dir "$RUNNER_TEMP/fw-$ver" >&2
-              echo "$sha  $RUNNER_TEMP/fw-$ver/nucleos-anima.bin" | sha256sum -c - >&2
-              cp "$RUNNER_TEMP/fw-$ver/nucleos-anima.bin" "_site/ota/$file"
+                --pattern "nucleos-anima$sfx.bin" --dir "$RUNNER_TEMP/fw-$ver$sfx" >&2
+              echo "$sha  $RUNNER_TEMP/fw-$ver$sfx/nucleos-anima$sfx.bin" | sha256sum -c - >&2
+              cp "$RUNNER_TEMP/fw-$ver$sfx/nucleos-anima$sfx.bin" "_site/ota/$file"
             fi
             echo "$file"
           }
@@ -72,6 +75,14 @@ jobs:
           if [ -f ota/v2/beta/manifest.json ]; then
             fetch_image ota/v2/beta/manifest.json > /dev/null
           fi
+          rev3_ver="" ; rev3_file=""
+          if [ -f ota/v2-rev3/manifest.json ]; then
+            rev3_file=$(fetch_image ota/v2-rev3/manifest.json -rev3)
+            rev3_ver=$(jq -r .version ota/v2-rev3/manifest.json)
+          fi
+          if [ -f ota/v2-rev3/beta/manifest.json ]; then
+            fetch_image ota/v2-rev3/beta/manifest.json -rev3 > /dev/null
+          fi
           # Web flasher (ESP Web Tools): boot parts + recovery from flash/parts.json, plus the app image.
           if [ -n "$flash_file" ] && [ -f flash/parts.json ]; then
             jq --arg v "$flash_ver" --arg app "../ota/$flash_file" '{
@@ -81,6 +92,16 @@ jobs:
                            parts: (.parts + [{ path: $app, offset: .app_offset }]) }] }' \
               flash/parts.json > _site/flash/manifest.json
             rm _site/flash/parts.json
+          fi
+          # ... and the chip revision 3.x build (flash/rev3/parts.json), picked on the page by its own button.
+          if [ -n "$rev3_file" ] && [ -f flash/rev3/parts.json ]; then
+            jq --arg v "$rev3_ver" --arg app "../../ota/$rev3_file" '{
+                name: "NucleoOS P4 (chip rev 3.x)", version: $v,
+                new_install_prompt_erase: true, new_install_improv_wait_time: 0,
+                builds: [{ chipFamily: "ESP32-P4",
+                           parts: (.parts + [{ path: $app, offset: .app_offset }]) }] }' \
+              flash/rev3/parts.json > _site/flash/rev3/manifest.json
+            rm _site/flash/rev3/parts.json
           fi
 
       - uses: actions/upload-pages-artifact@v3

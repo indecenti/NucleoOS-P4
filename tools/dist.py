@@ -134,16 +134,18 @@ def sync_pages_workflow(dist):
     shutil.copyfile(os.path.join(ROOT, "tools", "dist_pages.yml"), dst)
 
 
-def flash_parts(build, dist):
+def flash_parts(build, dist, rev3=False):
     """Copy what the web flasher writes besides the app (bootloader, partition table, otadata) into
-    flash/, with their offsets in flash/parts.json; the Pages workflow adds the app and writes the
-    ESP Web Tools manifest. Taken from build/flash_args, so a new partition table follows along."""
+    flash/ (flash/rev3/ for a chip revision 3.x build: its bootloader and recovery differ), with their
+    offsets in parts.json; the Pages workflow adds the app and writes the ESP Web Tools manifest.
+    Taken from build/flash_args, so a new partition table follows along."""
     args = os.path.join(build, "flash_args")
     if not os.path.isfile(args):
         print(f"flash: no {args}, web flasher parts left as they are")
         return
     parts, app = [], None
-    os.makedirs(os.path.join(dist, "flash"), exist_ok=True)
+    out = os.path.join(dist, "flash", "rev3") if rev3 else os.path.join(dist, "flash")
+    os.makedirs(out, exist_ok=True)
     shutil.copyfile(os.path.join(ROOT, "server", "appstore", "flash", "index.html"),
                     os.path.join(dist, "flash", "index.html"))
     with open(args, encoding="utf-8") as f:
@@ -155,9 +157,9 @@ def flash_parts(build, dist):
                 app = int(off, 16)
                 continue
             name = os.path.basename(rel)
-            shutil.copyfile(os.path.join(build, rel), os.path.join(dist, "flash", name))
+            shutil.copyfile(os.path.join(build, rel), os.path.join(out, name))
             parts.append({"path": name, "offset": int(off, 16)})
-    with open(os.path.join(dist, "flash", "parts.json"), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(out, "parts.json"), "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps({"app_offset": app, "parts": sorted(parts, key=lambda p: p["offset"])}) + "\n")
 
 
@@ -167,6 +169,27 @@ def chip_revs(path):
         h = f.read(0x13)
     lo, hi = int.from_bytes(h[15:17], "little"), int.from_bytes(h[17:19], "little")
     return f"v{lo // 100}.{lo % 100}", f"v{hi // 100}.{hi % 100}"
+
+
+def is_rev3(path):
+    """The image is an ESP32-P4 chip revision 3.x build (sdkconfig.defaults.rev3): its own update
+    channel (ota/v2-rev3), release asset (nucleos-anima-rev3.bin) and web flasher (flash/rev3)."""
+    with open(path, "rb") as f:
+        h = f.read(0x13)
+    return int.from_bytes(h[15:17], "little") >= 300
+
+
+def flavor_bin(rev3):
+    """The release asset an image of this flavor is published as."""
+    return "nucleos-anima-rev3.bin" if rev3 else BIN_NAME
+
+
+def release_assets(repo, tag):
+    """Asset names of release `tag`, or None when the release does not exist."""
+    r = run(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"], check=False, capture=True)
+    if r.returncode:
+        return None
+    return {x["name"] for x in json.loads(r.stdout or "{}").get("assets", [])}
 
 
 def idf_python():
@@ -306,12 +329,96 @@ def main_release(path, ver, notes, replace=False):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+REV3_NOTES = """
+## Boards with an ESP32-P4 chip revision 3.x
+
+The late-2026 Guition boards (rev v3.x silicon, new panel batch) need their own build: the files marked
+`rev3`. The images above do not start on them, and these do not start on rev v0.x/v1.x.
+
+| File | What |
+|---|---|
+| `{factory}` | rev 3.x: bootloader + partition table + app, write at `0x0` |
+| `nucleoos-p4-rev3-parts.zip` | rev 3.x: the separate parts and their offsets (`flash_args`) |
+| `nucleos-anima-rev3.bin` + `nucleos-anima-rev3.json` | rev 3.x offline update from the microSD (Settings → Install from SD) |
+
+Or [flash from the browser]({pages}/flash/) and pick the rev 3.x button. Once installed, a rev 3.x board updates
+from its own channel and refuses images built for the other revision.
+"""
+
+
+def main_release_rev3(path, ver, notes, replace=False):
+    """Add a chip revision 3.x build to the GitHub Release v<ver> of the source repo, next to the rev
+    0.x/1.x files: factory image, parts zip, the SD update pair, and a section in the notes. The
+    release itself is made by the rev 0.x/1.x publish (main_release), which comes first."""
+    build = os.path.dirname(path)
+    tag = f"v{ver}"
+    have = release_assets(MAIN_REPO, tag)
+    later = f"python tools/dist.py main-release --bin {path}"
+    if have is None:
+        print(f"main release: {tag} does not exist yet - publish the rev 0.x/1.x build first, then: {later}")
+        return
+    factory = f"nucleoos-p4-{ver}-jc1060p470c-rev3-factory.bin"
+    if factory in have and not replace:
+        print(f"main release: {tag} already has the rev 3.x files (--replace to refresh them)")
+        return
+    tmp = tempfile.mkdtemp()
+    try:
+        assets, merge, parts = [], [], os.path.join(tmp, "parts")
+        os.makedirs(parts)
+        with open(os.path.join(build, "flash_args"), encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        flash_opts = lines[0].split()
+        shutil.copyfile(os.path.join(build, "flash_args"), os.path.join(parts, "flash_args"))
+        for line in lines[1:]:
+            off, _, rel = line.strip().partition(" ")
+            if not off.startswith("0x"):
+                continue
+            os.makedirs(os.path.join(parts, os.path.dirname(rel)), exist_ok=True)
+            shutil.copyfile(os.path.join(build, rel), os.path.join(parts, rel))
+            merge += [off, os.path.join(parts, rel)]
+        py = idf_python()
+        if not py:
+            sys.exit("error: no Python with esptool found for the rev 3.x factory image")
+        run([py, "-m", "esptool", "--chip", "esp32p4", "merge_bin", "-o", os.path.join(tmp, factory),
+             *flash_opts, *merge], capture=True)
+        assets.append(factory)
+        shutil.make_archive(os.path.join(tmp, "nucleoos-p4-rev3-parts"), "zip", parts)
+        assets.append("nucleoos-p4-rev3-parts.zip")
+        sd_bin = flavor_bin(True)
+        shutil.copyfile(path, os.path.join(tmp, sd_bin))
+        with open(path, "rb") as b:
+            data = b.read()
+        sd_manifest = {"version": ver, "url": sd_bin, "notes": notes[:1000]}
+        sd_manifest.update(ota_sign.sign_fields(ver, data))
+        if ota_sign.verify(sd_manifest, data):
+            sys.exit("error: the SD manifest does not verify against ota_signing_pub.pem")
+        sd_json = sd_bin[:-4] + ".json"
+        with open(os.path.join(tmp, sd_json), "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(sd_manifest, ensure_ascii=False, separators=(",", ":")) + "\n")
+        assets += [sd_bin, sd_json]
+        with open(os.path.join(tmp, "SHA256SUMS-rev3.txt"), "w", encoding="utf-8", newline="\n") as f:
+            for n in assets:
+                with open(os.path.join(tmp, n), "rb") as b:
+                    f.write(f"{hashlib.sha256(b.read()).hexdigest()}  {n}\n")
+        assets.append("SHA256SUMS-rev3.txt")
+        run(["gh", "release", "upload", tag, *[os.path.join(tmp, n) for n in assets], "--clobber", "--repo", MAIN_REPO])
+        body = run(["gh", "release", "view", tag, "--repo", MAIN_REPO, "--json", "body"], capture=True).stdout
+        body = json.loads(body).get("body", "")
+        if "chip revision 3.x" not in body:
+            with open(os.path.join(tmp, "notes.md"), "w", encoding="utf-8") as f:
+                f.write(body.rstrip() + "\n" + REV3_NOTES.format(factory=factory, pages=PAGES))
+            run(["gh", "release", "edit", tag, "--notes-file", os.path.join(tmp, "notes.md"), "--repo", MAIN_REPO])
+        print(f"main release: rev 3.x files added to https://github.com/{MAIN_REPO}/releases/tag/{tag}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def cmd_main_release(a):
     path = os.path.abspath(a.bin or os.path.join(ROOT, "build", BIN_NAME))
     ver = image_version(path)
     if a.version and a.version != ver:
         sys.exit(f"error: {path} is version {ver}, not {a.version}")
-    main_release(path, ver, a.notes or f"release {ver}", replace=a.replace)
+    (main_release_rev3 if is_rev3(path) else main_release)(path, ver, a.notes or f"release {ver}", replace=a.replace)
 
 
 # ---- commands --------------------------------------------------------------------------------
@@ -364,13 +471,15 @@ def cmd_store(a):
     print(f"STORE {PAGES}")
 
 
-def channel_dir(v2, channel):
-    """Where a channel's manifests live in the distribution repo."""
+def channel_dir(v2, channel, rev3=False):
+    """Where a channel's manifests live in the distribution repo. Chip revision 3.x builds have their
+    own tree (ota/v2-rev3): an image for the other silicon family never boots."""
     if not v2:
-        if channel != "stable":
-            sys.exit("error: layout v1 has only the frozen stable channel")
+        if channel != "stable" or rev3:
+            sys.exit("error: layout v1 has only the frozen stable channel, for rev 0.x/1.x boards")
         return "ota"
-    return "ota/v2" if channel == "stable" else "ota/v2/beta"
+    base = "ota/v2-rev3" if rev3 else "ota/v2"
+    return base if channel == "stable" else base + "/beta"
 
 
 def check_rollout(pct):
@@ -483,17 +592,21 @@ def cmd_firmware(a):
     tag = f"v{ver}"
     build = os.path.dirname(path)
     v2 = layout_v2(build)
-    channel = channel_dir(v2, a.channel)
+    rev3 = is_rev3(path)
+    channel = channel_dir(v2, a.channel, rev3)
     stable = a.channel == "stable"
     checkout(a.dist)
 
-    # the image: a release asset always named nucleos-anima.bin, whatever the local file is called
-    exists = run(["gh", "release", "view", tag, "--repo", REPO], check=False, capture=True).returncode == 0
-    if exists and not a.replace:
-        sys.exit(f"error: release {tag} already exists (--replace swaps its image)")
+    # the image: a release asset named nucleos-anima.bin (nucleos-anima-rev3.bin for a chip rev 3.x
+    # build), whatever the local file is called; both flavors of a version share the release v<ver>
+    asset_name = flavor_bin(rev3)
+    have = release_assets(REPO, tag)
+    exists = have is not None
+    if exists and asset_name in have and not a.replace:
+        sys.exit(f"error: release {tag} already has {asset_name} (--replace swaps it)")
     tmp = tempfile.mkdtemp()
     try:
-        asset = os.path.join(tmp, BIN_NAME)
+        asset = os.path.join(tmp, asset_name)
         shutil.copyfile(path, asset)
         if exists:
             run(["gh", "release", "upload", tag, asset, "--clobber", "--repo", REPO])
@@ -504,7 +617,8 @@ def cmd_firmware(a):
         shutil.rmtree(tmp, ignore_errors=True)
 
     # the manifest the device polls (BOM-free: a BOM breaks the device's JSON parser)
-    manifest = {"version": ver, "url": f"{PAGES}/ota/nucleos-anima-{ver}.bin", "notes": notes}
+    suffix = "-rev3" if rev3 else ""
+    manifest = {"version": ver, "url": f"{PAGES}/ota/nucleos-anima-{ver}{suffix}.bin", "notes": notes}
     manifest.update(signed)   # size, sha256, sig
     # Staged rollout (not signed: it only decides WHEN a signed release installs itself, docs/OTA.md).
     manifest["rollout"] = a.rollout
@@ -518,8 +632,9 @@ def cmd_firmware(a):
             f.write(text)
     sync_pages_workflow(a.dist)
     if v2 and stable:
-        flash_parts(build, a.dist)   # the web flasher always installs the newest stable layout-v2 build
-    commit_push(a.dist, f"firmware {ver} ({'layout v2' if v2 else 'layout v1'}, {a.channel}, rollout {a.rollout}%)")
+        flash_parts(build, a.dist, rev3)   # the web flasher installs the newest stable layout-v2 build
+    commit_push(a.dist, f"firmware {ver} ({'layout v2' if v2 else 'layout v1'}{', chip rev 3.x' if rev3 else ''}, "
+                        f"{a.channel}, rollout {a.rollout}%)")
 
     live = "skipped"
     if not a.no_wait:
@@ -530,14 +645,14 @@ def cmd_firmware(a):
             st, _, hdr = fetch(manifest["url"], method="HEAD")
             return st == 200 and int(hdr.get("Content-Length", -1)) == len(data)
         live = "live" if wait_live(f"firmware {ver}", ready) else "NOT LIVE"
-    print(f"PUBLISHED {ver} | {a.channel} rollout {a.rollout}% | bin={len(data)} | "
+    print(f"PUBLISHED {ver}{suffix} | {a.channel} rollout {a.rollout}% | bin={len(data)} | "
           f"manifest={PAGES}/{channel}/manifest.json | pages={live}")
     if stable and not a.no_main_release:
-        main_release(path, ver, notes, replace=a.replace)
+        (main_release_rev3 if rev3 else main_release)(path, ver, notes, replace=a.replace)
 
 
-def load_channel_manifest(dist, channel):
-    p = os.path.join(dist, channel_dir(True, channel), "manifest.json")
+def load_channel_manifest(dist, channel, rev3=False):
+    p = os.path.join(dist, channel_dir(True, channel, rev3), "manifest.json")
     if not os.path.isfile(p):
         sys.exit(f"error: no {channel} manifest at {p}")
     with open(p, encoding="utf-8") as f:
@@ -553,31 +668,32 @@ def cmd_rollout(a):
     """Widen, narrow or halt (0) the staged rollout of the release a channel serves now."""
     check_rollout(a.percent)
     checkout(a.dist)
-    p, m = load_channel_manifest(a.dist, a.channel)
+    p, m = load_channel_manifest(a.dist, a.channel, a.rev3)
     if ota_sign.verify(m):
         sys.exit("error: the current manifest does not verify; refusing to touch it")
     old = m.get("rollout", 100)
     m["rollout"] = a.percent
     write_manifest(p, m)
     what = "HALTED" if a.percent == 0 else f"{old}% -> {a.percent}%"
-    commit_push(a.dist, f"firmware {m['version']} {a.channel} rollout {what}")
-    print(f"ROLLOUT {m['version']} ({a.channel}): {what}")
+    tag = " rev3" if a.rev3 else ""
+    commit_push(a.dist, f"firmware {m['version']}{tag} {a.channel} rollout {what}")
+    print(f"ROLLOUT {m['version']}{tag} ({a.channel}): {what}")
 
 
 def cmd_promote(a):
     """Move the release the beta channel serves to stable (same signed manifest)."""
     check_rollout(a.rollout)
     checkout(a.dist)
-    _, m = load_channel_manifest(a.dist, "beta")
+    _, m = load_channel_manifest(a.dist, "beta", a.rev3)
     if a.version and m["version"] != a.version:
         sys.exit(f"error: beta serves {m['version']}, not {a.version}")
     if ota_sign.verify(m):
         sys.exit("error: the beta manifest does not verify; refusing to promote it")
     m["rollout"] = a.rollout
     for n in ("manifest.json", f"{m['version']}.json"):
-        write_manifest(os.path.join(a.dist, "ota", "v2", n), m)
+        write_manifest(os.path.join(a.dist, channel_dir(True, "stable", a.rev3), n), m)
     if a.build:
-        flash_parts(os.path.abspath(a.build), a.dist)
+        flash_parts(os.path.abspath(a.build), a.dist, a.rev3)
     else:
         print("note: web flasher not updated (pass --build <dir of that image's build> to update it)")
     commit_push(a.dist, f"firmware {m['version']} promoted to stable (rollout {a.rollout}%)")
@@ -585,7 +701,8 @@ def cmd_promote(a):
 
 
 def cmd_status(a):
-    for label, channel in (("layout v2", "ota/v2"), ("v2 beta  ", "ota/v2/beta"), ("layout v1", "ota")):
+    for label, channel in (("layout v2", "ota/v2"), ("v2 beta  ", "ota/v2/beta"), ("v2 rev3  ", "ota/v2-rev3"),
+                           ("rev3 beta", "ota/v2-rev3/beta"), ("layout v1", "ota")):
         st, body, _ = fetch(f"{PAGES}/{channel}/manifest.json")
         if st == 200:
             m = json.loads(body)
@@ -635,12 +752,14 @@ def main():
     r = sub.add_parser("rollout", help="change the staged rollout of what a channel serves (0 = halt)")
     r.add_argument("percent", type=int)
     r.add_argument("--channel", choices=("stable", "beta"), default="stable")
+    r.add_argument("--rev3", action="store_true", help="the chip revision 3.x channels (ota/v2-rev3)")
     r.set_defaults(fn=cmd_rollout)
 
     pr = sub.add_parser("promote", help="publish the release the beta channel serves on stable")
     pr.add_argument("--version", default="", help="must match the beta release (a guard)")
     pr.add_argument("--rollout", type=int, default=100)
     pr.add_argument("--build", default="", help="build dir of that image: also refresh the web flasher")
+    pr.add_argument("--rev3", action="store_true", help="the chip revision 3.x channels (ota/v2-rev3)")
     pr.set_defaults(fn=cmd_promote)
 
     m = sub.add_parser("main-release", help=f"release an image on {MAIN_REPO} (factory image + parts)")

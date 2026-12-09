@@ -110,6 +110,7 @@ typedef enum {
     NV_STR_UPDATE_URL,
     NV_STR_UPDATE_FROM_SD,
     NV_STR_UPDATE_NEED_SD,     // update page: no microSD card -> updates cannot be prepared
+    NV_STR_UPDATE_WRONG_CHIP,  // update refused: the image is for the other ESP32-P4 chip revision family
     NV_STR_UPDATE_REFLASH,     // update page: layout-v1 board -> one reinstall from the web flasher
     NV_STR_UPDATE_SAFE_MODE,   // notification + update page: started in safe mode after repeated crashes
     NV_STR_UPDATE_RESTART_NORMAL, // update page button: leave safe mode

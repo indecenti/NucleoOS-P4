@@ -120,4 +120,21 @@ bool lkg_valid(const LkgHeader &h, uint32_t part_size) {
     return true;
 }
 
+// ------------------------------------------------------------------ chip revision
+bool image_chip(const uint8_t *h, size_t n, ImageChip *out) {
+    if (!h || n < kImageHeaderSize || h[0] != 0xE9) return false;   // ESP_IMAGE_HEADER_MAGIC
+    out->chip_id      = (uint16_t)(h[12] | h[13] << 8);
+    out->min_rev_full = (uint16_t)(h[15] | h[16] << 8);
+    out->max_rev_full = (uint16_t)(h[17] | h[18] << 8);
+    return true;
+}
+
+bool chip_fits(const ImageChip &img, uint16_t chip_id, uint16_t chip_rev_full) {
+    if (img.chip_id != chip_id) return false;
+    if (chip_rev_full < img.min_rev_full) return false;
+    // 0xFFFF / 0: no upper bound recorded (images from before the field existed).
+    if (img.max_rev_full != 0xFFFF && img.max_rev_full != 0 && chip_rev_full > img.max_rev_full) return false;
+    return true;
+}
+
 }  // namespace nv_fwup_policy

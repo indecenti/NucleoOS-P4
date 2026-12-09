@@ -485,7 +485,14 @@ const char *install_blocker(uint32_t image_size) {
 const char *verify_staged(const char *path, const nv_fwup_manifest_t &m) {
     set_progress(0);
     set_state(NV_OTA_DOWNLOADING, "Verifying...");
-    nv_fwup_err_t e = nv_fwup_hash_file(path, &m, progress_cb, nullptr);
+    nv_fwup_err_t e = nv_fwup_file_fits_chip(path);
+    if (e == NV_FWUP_E_CHIP) {
+        char d[NV_SECLOG_DETAIL_MAX];
+        snprintf(d, sizeof d, "v%.12s other chip revision", m.version);
+        nv_seclog_add(NV_SEC_FW_REFUSED, d);
+        return nv_tr(NV_STR_UPDATE_WRONG_CHIP);
+    }
+    e = nv_fwup_hash_file(path, &m, progress_cb, nullptr);
     if (e == NV_FWUP_OK) e = nv_fwup_file_trusts_us(path, m.size, nullptr, nullptr);
     if (e == NV_FWUP_OK) return nullptr;
     char d[NV_SECLOG_DETAIL_MAX];
