@@ -67,6 +67,7 @@ int  s_index_fails = 0;
 int64_t s_index_next_us = 0;
 bool s_refresh_now = false;
 bool s_swept = false;
+bool s_q_synced = false;                   // the card in the slot holds this queue (reset when it leaves)
 nv_content_listener_t s_listeners[kListeners] = {};
 TaskHandle_t s_task = nullptr;
 
@@ -104,13 +105,16 @@ void set_damaged(const char *id, bool on) {
     if (on && s_dn < kQueueMax) snprintf(s_damaged[s_dn++], 32, "%s", id);
 }
 
-// The queue file: one id per line. Written whole (small), via .tmp + rename.
+// The queue file: one id per line. Written whole (small), via .tmp + rename. Its folder is created
+// here: on a blank card nothing else has made it yet, and the first "install" was kept in RAM only.
 void q_save() {
     if (!nv_sd_is_mounted()) return;
+    mkdir("/sdcard/nucleos", 0777);
+    mkdir("/sdcard/nucleos/content", 0777);
     char tmp[64];
     snprintf(tmp, sizeof tmp, "%s.tmp", kQueue);
     FILE *f = fopen(tmp, "w");
-    if (!f) return;
+    if (!f) { NV_LOGW(TAG, "queue: cannot write %s", tmp); return; }
     for (int i = 0; i < s_qn; i++) fprintf(f, "%s\n", s_q[i].id);
     const bool ok = fclose(f) == 0;
     unlink(kQueue);
@@ -255,7 +259,14 @@ void run_install(int qi) {
 
 // The one thing the task does per pass, if anything. Returns what it waits for ("" = nothing).
 const char *step() {
-    if (!nv_sd_is_mounted()) return "sd";
+    if (!nv_sd_is_mounted()) { lock(); s_q_synced = false; unlock(); return "sd"; }
+    if (!s_q_synced) {                     // a card arrived (at boot or later): merge its queue with RAM's
+        lock();
+        q_load();
+        if (s_qn) q_save();                // what was asked while the card was out reaches the card too
+        s_q_synced = true;
+        unlock();
+    }
     if (nv_ota_safe_mode()) return "safe";
     if (!nv_ota_confirmed() || nv_ota_busy()) return "ota";
     if (store_busy()) return "store";
@@ -292,7 +303,6 @@ const char *step() {
 
 void task(void *) {
     vTaskDelay(pdMS_TO_TICKS(20 * 1000));                     // after boot's Wi-Fi join and auto-OTA check
-    if (nv_sd_is_mounted()) { lock(); q_load(); unlock(); }
     for (;;) {
         const char *w = step();
         lock();
