@@ -311,6 +311,6 @@ direct_dependencies:
 - espressif/wifi_remote_over_eppp
 - idf
 - lvgl/lvgl
-manifest_hash: 1bc241554037f4b9de5cf00e05e9405c82ab3993b42435a60d70515f6ba86c71
+manifest_hash: b1768d9d31f983c488f951b32596feff8b4aa54f0be1ef01ed5d18b6d89f23b0
 target: esp32p4
 version: 2.0.0
