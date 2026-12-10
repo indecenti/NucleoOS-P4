@@ -5,6 +5,11 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components/nv_fwup"
                          "${CMAKE_CURRENT_LIST_DIR}/../components/nv_panel")
 set(COMPONENTS main)   # only what main pulls in: keeps the image small
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# Rev 3.x builds (sdkconfig.defaults.rev3, ESP-IDF 5.5.6+) keep their own component lock, so building one
+# never rewrites the dependencies.lock that rev 0.x/1.x releases are built from (ESP-IDF 5.5.2).
+if(SDKCONFIG_DEFAULTS MATCHES "sdkconfig[.]defaults[.]rev3")
+    idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_CURRENT_LIST_DIR}/dependencies.rev3.lock")
+endif()
 project(nucleo-recovery VERSION 2.0.2)
 
 # sdkconfig drift guard: IDF applies sdkconfig.defaults* only to options an existing sdkconfig lacks,

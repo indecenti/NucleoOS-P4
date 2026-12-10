@@ -5,6 +5,17 @@ cmake_minimum_required(VERSION 3.16)
 set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/reference/wasm-micro-runtime/build-scripts/esp-idf/wamr")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# Rev 3.x builds (sdkconfig.defaults.rev3, ESP-IDF 5.5.6+) keep their own component lock, so building one
+# never rewrites the dependencies.lock that rev 0.x/1.x releases are built from (ESP-IDF 5.5.2).
+set(_nv_idf "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}")
+if(SDKCONFIG_DEFAULTS MATCHES "sdkconfig[.]defaults[.]rev3")
+    idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_CURRENT_LIST_DIR}/dependencies.rev3.lock")
+    if(_nv_idf VERSION_LESS 5.5.6)
+        message(FATAL_ERROR "chip rev 3.x builds need ESP-IDF 5.5.6 or newer (5.5.2 fails to cold-boot rev 3.2); this is ${_nv_idf}")
+    endif()
+elseif(NOT _nv_idf VERSION_EQUAL 5.5.2)
+    message(FATAL_ERROR "rev 0.x/1.x builds use ESP-IDF 5.5.2, the version every release and dependencies.lock are built with; this is ${_nv_idf}. For chip rev 3.x use tools/build_rev3.ps1")
+endif()
 
 # Demote GCC's stringop-truncation from error to warning project-wide (must be set BEFORE project()
 # so it reaches every component's compile). Every nv_* site that trips it uses the safe

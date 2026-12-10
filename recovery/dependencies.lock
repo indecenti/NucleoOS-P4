@@ -32,6 +32,6 @@ dependencies:
 direct_dependencies:
 - espressif/esp_lcd_jd9165
 - idf
-manifest_hash: 91cd4eb2c864c522be712db3615d571bcca0c5e0a05c5ac8a56b079dd019229f
+manifest_hash: f7697b1f2ca488bafabdef2e94af3ccd072aadfdd718574c34f3dba232d6885d
 target: esp32p4
 version: 2.0.0

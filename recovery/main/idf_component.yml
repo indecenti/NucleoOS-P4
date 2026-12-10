@@ -1,4 +1,6 @@
 # Pinned to the firmware's own versions (main/idf_component.yml).
 dependencies:
-  idf: "5.5.2"
+  # Exact IDF per flavor is enforced in the top-level CMakeLists.txt (5.5.2 for rev 0.x/1.x releases,
+  # 5.5.6+ for chip rev 3.x); the manifest only bounds the series.
+  idf: ">=5.5.2,<5.6"
   espressif/esp_lcd_jd9165: "==1.0.3"

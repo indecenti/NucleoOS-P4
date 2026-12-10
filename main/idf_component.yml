@@ -7,7 +7,9 @@
 # re-solve land on the same set. Bump a version here (and re-run `idf.py update-dependencies`) on
 # purpose, never by accident.
 dependencies:
-  idf: "5.5.2"
+  # Exact IDF per flavor is enforced in the top-level CMakeLists.txt (5.5.2 for rev 0.x/1.x releases,
+  # 5.5.6+ for chip rev 3.x); the manifest only bounds the series.
+  idf: ">=5.5.2,<5.6"
   espressif/cmake_utilities: "==0.5.3"
   espressif/eppp_link: "==1.1.5"
   espressif/esp_audio_codec: "==2.6.0"
