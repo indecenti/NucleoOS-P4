@@ -498,6 +498,17 @@
         "de": "Lerne Buchstaben und Zahlen mit 7 Minispielen. Mehrsprachig, mit Stimme."
       }
     },
+    "arcband": {
+      "category": "music", "rating": 4.5, "regions": ["*"],
+      "names":        { "en": "ARCADIA Band", "it": "ARCADIA Band" },
+      "descriptions": {
+        "en": "The big touch control surface for the ARCADIA 32 band of ESP32 boards: transport, tempo, track levels and mutes, scene launcher, an XY magic pad, and who keeps the clock. UDP on the home network, through the ESP-NOW bridge.",
+        "it": "La grande superficie di controllo touch della band di schede ESP32 di ARCADIA 32: trasporto, tempo, livelli e muti delle tracce, lancio delle scene, pad XY per la magia e chi tiene l'orologio. UDP sulla rete di casa, tramite il ponte ESP-NOW.",
+        "es": "La gran superficie de control táctil de la banda de placas ESP32 ARCADIA 32: transporte, tempo, niveles y silencios, lanzador de escenas, pad XY mágico y quién lleva el reloj. UDP en la red de casa, mediante el puente ESP-NOW.",
+        "fr": "La grande surface de contrôle tactile du groupe de cartes ESP32 ARCADIA 32 : transport, tempo, niveaux et sourdines, lanceur de scènes, pad XY magique et qui tient l'horloge. UDP sur le réseau local, via le pont ESP-NOW.",
+        "de": "Die große Touch-Steuerfläche der ARCADIA-32-Band aus ESP32-Boards: Transport, Tempo, Spurpegel und Stummschaltung, Szenenstarter, magisches XY-Pad und wer die Uhr führt. UDP im Heimnetz, über die ESP-NOW-Brücke."
+      }
+    },
     "pianino": {
       "category": "kids", "featured": true, "rating": 4.6, "regions": ["*"],
       "names":        { "en": "Pianino", "it": "Pianino" },
