@@ -175,10 +175,20 @@ int rete_manda(Rete *r, uint32_t a, uint8_t tipo, int64_t battito, const void *d
     return 1;
 }
 
+void rete_chiedi_ora_a(Rete *r, uint32_t id) { if (id != r->fonte) { r->fonte = id; r->n_camp = r->pos_camp = 0; } }
+uint32_t rete_fonte_ora(const Rete *r) {
+    if (r->fonte) for (int i = 0; i < RT_NODI; i++) if (r->nd[i].attivo && r->nd[i].id == r->fonte) return r->fonte;
+    return r->id_capo;
+}
+
 static void domanda(Rete *r, int64_t ora) {
     uint32_t ind = 0;
-    for (int i = 0; i < RT_NODI; i++) if (r->nd[i].attivo && r->nd[i].id == r->id_capo) ind = r->nd[i].indirizzo;
-    uint8_t c[8]; Scrivi s = { c, 0 }; w64(&s, ora);
+    const uint32_t f = rete_fonte_ora(r);
+    // differenza voluta da arc_rete: se la fonte cambia (il ponte sparisce, si torna al capo) si riparte dai campioni nuovi,
+    // perche' le misure di due nodi diversi non si mescolano (l'ora di prima resta: le nuove la rifiniscono)
+    if (f != r->fonte_usata) { r->fonte_usata = f; r->n_camp = r->pos_camp = 0; r->domande_fatte = 0; }
+    for (int i = 0; i < RT_NODI; i++) if (r->nd[i].attivo && r->nd[i].id == f) ind = r->nd[i].indirizzo;
+    uint8_t c[12]; Scrivi s = { c, 0 }; w64(&s, ora); w32(&s, f);   // a chi si chiede (le schede vecchie leggono solo l'ora)
     invia(r, ind, RT_M_DOMANDA, c, s.n);
     r->domande++;
     r->domande_fatte++;
@@ -277,11 +287,21 @@ static void risposta(Rete *r, int64_t t1, int64_t t2, int64_t t3, int64_t ora) {
     for (int i = 0; i < r->n_camp; i++) if (r->camp_giro[i] <= soglia)
         somma += (double)(r->camp_off[i] - r->camp_off[m]) + r->deriva * (double)(ora - r->camp_t[i]);
     const int64_t obiettivo = r->camp_off[m] + (int64_t)(somma / k);
+    int64_t disp = 0;                                   // la dispersione dei campioni buoni attorno alla stima
+    for (int i = 0; i < r->n_camp; i++) if (r->camp_giro[i] <= soglia) {
+        int64_t e = r->camp_off[i] + (int64_t)(r->deriva * (double)(ora - r->camp_t[i])) - obiettivo;
+        if (e < 0) e = -e;
+        if (e > disp) disp = e;
+    }
+    r->dispersione = disp;
     if (r->n_camp < 4) return;                          // servono almeno 4 risposte
     if (!r->offset_ok) { r->offset = obiettivo; r->offset_ok = 1; }
     else {
         int64_t d = obiettivo - r->offset;
-        if (d > SALTO_US || d < -SALTO_US) { r->offset = obiettivo; r->salti++; }
+        // su un collegamento lento (UDP e ponte: giro di 100-200 ms) l'incertezza di una misura e' meta' del giro: si
+        // salta solo oltre quella, se no l'ora rimbalzerebbe a ogni risposta; per il resto scivola come in arc_rete
+        const int64_t salto = r->giro_min / 2 > SALTO_US ? r->giro_min / 2 : SALTO_US;
+        if (d > salto || d < -salto) { r->offset = obiettivo; r->salti++; }
         else { if (d > SCIVOLA_US) d = SCIVOLA_US; if (d < -SCIVOLA_US) d = -SCIVOLA_US; r->offset += d; }
     }
 }
@@ -319,11 +339,22 @@ void rete_ricevi(Rete *r, const uint8_t *p, int n, uint32_t indirizzo, int64_t o
         if (L.n + 17 <= L.lun) { const RtNomina m = leggi_nom(&L); if (L.ok) adotta_nomina(r, &m); }
         break;
     }
-    case RT_M_DOMANDA:
-        break;                                          // risponde solo il capo, e questo nodo non lo e' mai
+    case RT_M_DOMANDA: {                                // risponde il capo, o il nodo a cui e' rivolta se e' agganciato
+        const int64_t t1 = r64(&L);
+        if (!L.ok) return;
+        const uint32_t a = lc(&L, 4) ? r32(&L) : 0;
+        const int capo = r->id_capo == r->id;
+        if (!(a == 0 || a == r->id_capo ? capo : (a == r->id && rete_sincronizzato(r)))) return;
+        uint8_t c[28]; Scrivi s = { c, 0 };
+        w64(&s, t1); w64(&s, rete_ora(r, ora)); w64(&s, rete_ora(r, ora));   // arrivo e partenza della risposta
+        w32(&s, da);                                    // per chi e' (il ponte la fa sentire a tutti; i vecchi la ignorano)
+        invia(r, indirizzo, RT_M_RISPOSTA, c, s.n);
+        break;
+    }
     case RT_M_RISPOSTA: {
         const int64_t t1 = r64(&L), t2 = r64(&L), t3 = r64(&L);
-        if (!L.ok || da != r->id_capo || r->id_capo == r->id) return;
+        if (!L.ok || da != rete_fonte_ora(r) || r->id_capo == r->id) return;   // solo dal nodo a cui si e' chiesto
+        if (lc(&L, 4) && r32(&L) != r->id) return;      // la risposta alla domanda di un'altra scheda: il suo t1 non e' il nostro
         if (r->ultima_domanda == t1) r->ultima_domanda = 0;
         risposta(r, t1, t2, t3, ora);
         break;

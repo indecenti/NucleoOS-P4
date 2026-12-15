@@ -1,0 +1,89 @@
+{
+  "nota": "generato da strumenti/protocollo_band.py dai sorgenti C++: non modificare a mano",
+  "versione": 1,
+  "porta_udp": 8770,
+  "pacchetto_max": 128,
+  "dati_evento": 32,
+  "testa": 12,
+  "messaggi": {
+    "M_ANNUNCIO": 1,
+    "M_DOMANDA": 2,
+    "M_RISPOSTA": 3,
+    "M_LINEA": 4,
+    "M_TRASPORTO": 5,
+    "M_EVENTO": 6,
+    "M_ADDIO": 7,
+    "M_PEZZO": 8,
+    "M_CONFERMA": 9,
+    "M_NOMINA": 10
+  },
+  "capacita": {
+    "CAP_SUONA": 1,
+    "CAP_COMANDA": 2,
+    "CAP_SCHERMO": 4,
+    "CAP_GUIDA": 8,
+    "CAP_CALCOLA": 16,
+    "CAP_PSRAM": 32,
+    "CAP_PONTE": 64
+  },
+  "eventi_rete": {
+    "EV_NOTA_ON": 1,
+    "EV_NOTA_OFF": 2,
+    "EV_CLIP": 3,
+    "EV_SCENA": 4,
+    "EV_PARAM": 5,
+    "EV_TESTO": 6,
+    "EV_BRANO": 7,
+    "EV_UTENTE": 64
+  },
+  "eventi_band": {
+    "EV_PARTENZA": 65,
+    "EV_COMANDO": 66,
+    "EV_CELLE": 67,
+    "EV_PARTI": 68,
+    "EV_IMPRONTA": 69,
+    "EV_RICHIESTA": 70,
+    "EV_CARICO": 71,
+    "EV_TELECOMANDO": 72,
+    "EV_STATO": 73,
+    "EV_TASTO": 74,
+    "EV_MIXER": 75,
+    "EV_VOLUMI": 76,
+    "EV_GENERA": 77,
+    "EV_CATALOGO": 78,
+    "EV_REGOLA": 79,
+    "EV_ANCORA": 80,
+    "EV_RISORSE": 81,
+    "EV_QUADRO": 82,
+    "EV_CLIC": 83,
+    "EV_LATENZA": 84
+  },
+  "telecomandi": {
+    "TC_SUONA_FERMA": 1,
+    "TC_BPM_PIU": 2,
+    "TC_BPM_MENO": 3,
+    "TC_TRACCE": 4,
+    "TC_MUTA": 5,
+    "TC_SCENA": 6,
+    "TC_PAD": 7,
+    "TC_CLIP": 8,
+    "TC_VOLUME": 9
+  },
+  "comandi_remoti": {
+    "CM_MANOPOLA": 0,
+    "CM_INTERRUTTORE": 1,
+    "CM_SCELTA": 2,
+    "CM_PULSANTE": 3
+  },
+  "risorse": {
+    "RS_MOTORE": 0,
+    "RS_KIT": 1,
+    "RS_EFFETTO": 2
+  },
+  "qualita_uscita": {
+    "QU_NESSUNA": 0,
+    "QU_ALTOPARLANTE": 1,
+    "QU_JACK_8BIT": 2,
+    "QU_JACK_16BIT": 3
+  }
+}

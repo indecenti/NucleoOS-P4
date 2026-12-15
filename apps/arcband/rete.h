@@ -4,7 +4,7 @@
 // pacchetti 'A' 'R' versione 1, little endian, al massimo 128 byte; annunci ogni 0,5 s, orologio di rete stile NTP
 // verso il capo (16 campioni, giro vicino al minimo, retta per la deriva, scivola di 0,5 ms per risposta, salto oltre
 // 20 ms, agganciato dopo 4 risposte), linea del tempo, trasporto, nomina, eventi con doppioni scartati.
-// Differenze volute: questo nodo non fa mai da capo (niente CAP_GUIDA: sul P4 la rete passa da UDP e da un ponte,
+// Differenze volute: sopra i 40 ms di giro l'ora salta solo oltre meta' del giro minimo (UDP + ponte); questo nodo non fa mai da capo (niente CAP_GUIDA: sul P4 la rete passa da UDP e da un ponte,
 // troppo lenta per dare l'ora agli altri) e non riceve blocchi (i brani vanno solo alle espansioni che suonano).
 // Niente nv_*: l'ora locale (microsecondi, monotona) la passa il chiamante, i pacchetti escono da `invia`, cosi' gira
 // uguale sul P4 (WASM) e sul PC (apps/arcband/test).
@@ -17,7 +17,8 @@
 #define RT_PACCHETTO 128
 #define RT_MICRO 1000000LL             // battiti e secondi in milionesimi
 
-enum { RT_CAP_SUONA = 1, RT_CAP_COMANDA = 2, RT_CAP_SCHERMO = 4, RT_CAP_GUIDA = 8, RT_CAP_CALCOLA = 16, RT_CAP_PSRAM = 32 };
+enum { RT_CAP_SUONA = 1, RT_CAP_COMANDA = 2, RT_CAP_SCHERMO = 4, RT_CAP_GUIDA = 8, RT_CAP_CALCOLA = 16, RT_CAP_PSRAM = 32,
+       RT_CAP_PONTE = 64 };
 enum { RT_MODO_TUTTE = 0, RT_MODO_UNA_USCITA = 1 };
 // tipi di pacchetto
 enum { RT_M_ANNUNCIO = 1, RT_M_DOMANDA, RT_M_RISPOSTA, RT_M_LINEA, RT_M_TRASPORTO, RT_M_EVENTO, RT_M_ADDIO,
@@ -54,6 +55,7 @@ typedef void (*RtSuEvento)(void *ctx, const RtEvento *e);
 
 typedef struct {
     uint32_t id, id_capo;
+    uint32_t fonte, fonte_usata;       // a chi chiedere l'ora (0 = il capo) e a chi la si e' chiesta l'ultima volta
     char nome[16];
     uint8_t cap, gruppo;
     RtInvia invia; void *ctx;
@@ -74,6 +76,8 @@ typedef struct {
     // statistiche
     uint32_t inviati, ricevuti, scartati, doppioni, domande, risposte, cambi_capo, salti;
     int64_t giro_min, giro_ultimo;     // giro (rtt) delle domande all'orologio, microsecondi
+    int64_t dispersione;               // quanto si scostano dalla stima i campioni buoni (us): la precisione misurata
+                                       // (il limite garantito e' giro_min / 2: l'asimmetria della rete non si vede)
 } Rete;
 
 void rete_avvia(Rete *r, uint32_t id, const char *nome, uint8_t capacita, uint8_t gruppo, RtInvia invia, void *ctx, int64_t ora);
@@ -87,6 +91,10 @@ int64_t rete_micro_battito(const Rete *r, int64_t ora);
 static inline uint32_t rete_milli_bpm(const Rete *r) { return r->linea.milli_bpm; }
 
 void rete_nomina(Rete *r, uint32_t capo, uint32_t uscita, uint8_t modo);   // vale per tutta la sessione
+// A chi chiedere l'ora (arc_rete: Sessione::chiediOraA / fonteOra): di serie il capo; un nodo UDP la chiede al PONTE
+// (CAP_PONTE), che e' agganciato al capo e sta a un solo passaggio di Wi-Fi. La DOMANDA porta l'id a cui e' rivolta.
+void rete_chiedi_ora_a(Rete *r, uint32_t id);
+uint32_t rete_fonte_ora(const Rete *r);
 // eventi: a = id del nodo (0 = tutti), battito < 0 = subito, ripeti = copie (1..4) con lo stesso numero di sequenza
 int rete_manda(Rete *r, uint32_t a, uint8_t tipo, int64_t battito, const void *dati, int n, int ripeti);
 

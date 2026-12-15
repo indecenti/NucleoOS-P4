@@ -8,7 +8,8 @@
 // Variabili:  ARC_APP (cartella dell'app, per img/), ARC_OUT (dove vanno le foto), ARC_DURATA (ms, di serie 10000),
 //   ARC_BIND (porta locale, 8770), ARC_BCAST (dove vanno i broadcast, IP:porta, di serie 255.255.255.255:8770),
 //   ARC_LANG (it), ARC_FOTO "ms,ms,..." (una foto al primo present dopo ognuno), ARC_TOCCHI "t0-t1:x,y;t0-t1:x0,y0>x1,y1;
-//   t0-t1:@nome" (dito giu' da t0 a t1 ms, fermo, trascinato o sul controllo con quel nome: arcband_trova in main.c),
+//   t0-t1:@nome;t0-t1:@nome>dx,dy" (dito giu' da t0 a t1 ms, fermo, trascinato, sul controllo con quel nome
+//   (arcband_trova in main.c) o trascinato di dx,dy partendo da li'),
 //   ARC_TASTI "t:usage;..." (tasto HID premuto 120 ms).
 // Ogni riga del registro dell'app esce come "[us] app: ..." con us = l'orologio monotono del PC (lo stesso di
 // time.monotonic di Python): la prova confronta l'ora di rete che stima l'app con quella della regia finta.
@@ -196,7 +197,7 @@ int32_t nv_gfx_present(void) {
 int32_t nv_gfx_back(void) { return 0; }
 
 // ---- tocchi e tasti a copione ---------------------------------------------------------------------------------------
-typedef struct { int t0, t1, x0, y0, x1, y1; char chi[40]; } Tocco;
+typedef struct { int t0, t1, x0, y0, x1, y1, dx, dy; char chi[40]; } Tocco;
 static Tocco tocchi[64];
 static int n_tocchi;
 int arcband_trova(const char *chi, int *x, int *y);   // main.c, solo con NV_SIM
@@ -209,7 +210,7 @@ int32_t nv_gfx_input_raw(void) {
         if (k->chi[0]) {                            // "@nome": il controllo si cerca quando il dito arriva
             if (!arcband_trova(k->chi, &k->x0, &k->y0)) { printf("[%lld] host: controllo %s non trovato\n", (long long)mono_us(), k->chi); k->t1 = -1; continue; }
             printf("[%lld] host: tocco %s a %d,%d\n", (long long)mono_us(), k->chi, k->x0, k->y0);
-            k->x1 = k->x0; k->y1 = k->y0; k->chi[0] = 0;
+            k->x1 = k->x0 + k->dx; k->y1 = k->y0 + k->dy; k->chi[0] = 0;
         }
         const int d = k->t1 > k->t0 ? k->t1 - k->t0 : 1;
         lx = k->x0 + (k->x1 - k->x0) * (t - k->t0) / d;
@@ -315,7 +316,11 @@ int main(void) {
         Tocco k; memset(&k, 0, sizeof k);
         const int n = sscanf(p, "%d-%d:%d,%d>%d,%d", &k.t0, &k.t1, &k.x0, &k.y0, &k.x1, &k.y1);
         if (n >= 4) { if (n < 6) { k.x1 = k.x0; k.y1 = k.y0; } tocchi[n_tocchi++] = k; }
-        else if (sscanf(p, "%d-%d:@%39[^;]", &k.t0, &k.t1, k.chi) == 3) tocchi[n_tocchi++] = k;
+        else if (sscanf(p, "%d-%d:@%39[^;>]", &k.t0, &k.t1, k.chi) == 3) {
+            const char *dr = strchr(p, '>'), *fine = strchr(p, ';');
+            if (dr && (!fine || dr < fine)) sscanf(dr + 1, "%d,%d", &k.dx, &k.dy);   // "@nome>dx,dy": trascinato
+            tocchi[n_tocchi++] = k;
+        }
         p = strchr(p, ';'); if (!p) break; p++;
     }
     if ((e = getenv("ARC_TASTI"))) for (const char *p = e; *p && n_tasti < 64;) {

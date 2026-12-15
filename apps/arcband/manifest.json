@@ -1,17 +1,19 @@
 {
   "id": "arcband",
   "name": "ARCADIA Band",
-  "version": "1.0",
+  "version": "1.6",
   "entry": "run",
-  "abi": 15,
-  "ram_budget": 262144,
-  "stack_kb": 16,
+  "abi": 21,
+  "ram_budget": 8388608,
+  "net_realtime": true,
+  "stack_kb": 32,
   "timeout_ms": 120000,
   "permissions": [
     "gfx",
     "net",
     "ui",
-    "log"
+    "log",
+    "fs"
   ],
   "canvas_w": 1024,
   "canvas_h": 600,
@@ -19,13 +21,13 @@
   "category": "music",
   "author": "NucleoOS",
   "license": "MIT",
-  "description": "The big touch control surface for the ARCADIA 32 band: transport, tempo, track levels and mutes, scene launcher, an XY magic pad, and who keeps the clock. Talks UDP on the home network (port 8770).",
+  "description": "The big touch control surface for the ARCADIA 32 band: transport, tempo, track levels and mutes, scene launcher, an XY magic pad, and who keeps the clock. Talks UDP on the home network (port 8770). With the AOT build it also plays tracks for the band and streams them to the output board.",
   "descriptions": {
-    "en": "The big touch control surface for the ARCADIA 32 band: transport, tempo, track levels and mutes, scene launcher, an XY magic pad, and who keeps the clock. Talks UDP on the home network (port 8770).",
-    "it": "La grande superficie di controllo touch della band di ARCADIA 32: trasporto, tempo, livelli e muti delle tracce, lancio delle scene, un pad XY per la magia e chi tiene l'orologio. Parla UDP sulla rete di casa (porta 8770).",
-    "es": "La gran superficie de control táctil de la banda ARCADIA 32: transporte, tempo, niveles y silencios de las pistas, lanzador de escenas, un pad XY mágico y quién lleva el reloj. Habla UDP en la red de casa (puerto 8770).",
-    "fr": "La grande surface de contrôle tactile du groupe ARCADIA 32 : transport, tempo, niveaux et sourdines des pistes, lanceur de scènes, un pad XY magique et qui tient l'horloge. Parle UDP sur le réseau local (port 8770).",
-    "de": "Die große Touch-Steuerfläche der ARCADIA-32-Band: Transport, Tempo, Spurpegel und Stummschaltung, Szenenstarter, ein magisches XY-Pad und wer die Uhr führt. Spricht UDP im Heimnetz (Port 8770)."
+    "en": "The big touch control surface for the ARCADIA 32 band: transport, tempo, track levels and mutes, scene launcher, an XY magic pad, and who keeps the clock. Talks UDP on the home network (port 8770). With the AOT build it also plays tracks for the band and streams them to the output board.",
+    "it": "La grande superficie di controllo touch della band di ARCADIA 32: trasporto, tempo, livelli e muti delle tracce, lancio delle scene, un pad XY per la magia e chi tiene l'orologio. Parla UDP sulla rete di casa (porta 8770). Con la versione AOT suona anche tracce per la band e le manda alla scheda d'uscita.",
+    "es": "La gran superficie de control táctil de la banda ARCADIA 32: transporte, tempo, niveles y silencios de las pistas, lanzador de escenas, un pad XY mágico y quién lleva el reloj. Habla UDP en la red de casa (puerto 8770). Con la versión AOT también toca pistas para la banda y las envía a la placa de salida.",
+    "fr": "La grande surface de contrôle tactile du groupe ARCADIA 32 : transport, tempo, niveaux et sourdines des pistes, lanceur de scènes, un pad XY magique et qui tient l'horloge. Parle UDP sur le réseau local (port 8770). En version AOT, il joue aussi des pistes pour le groupe et les envoie à la carte de sortie.",
+    "de": "Die große Touch-Steuerfläche der ARCADIA-32-Band: Transport, Tempo, Spurpegel und Stummschaltung, Szenenstarter, ein magisches XY-Pad und wer die Uhr führt. Spricht UDP im Heimnetz (Port 8770). Mit dem AOT-Build spielt er auch Spuren für die Band und schickt sie an die Ausgabeplatine."
   },
   "anima": {
     "tags": [
