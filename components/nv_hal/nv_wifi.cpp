@@ -185,6 +185,10 @@ bool ssid_blacklisted(const char *ssid) {   // caller holds lock
 // All blocking esp-hosted calls (bring-up, scan, connect) run on this worker so the LVGL
 // thread that toggles Wi-Fi never stalls on the SDIO link to the C6.
 enum CmdType { C_ENABLE, C_DISABLE, C_SCAN, C_CONNECT, C_RECONNECT, C_DISCONNECT, C_CONN_CHECK, C_SUPERVISE, C_SAVE };
+// Modem sleep: the system wants WIFI_PS_NONE (set on every association). s_ps_want is what the supervisor keeps
+// re-asserting; `wifi ps` (console) changes it for an A/B test. s_ps_seen = last value read back from the C6.
+volatile int s_ps_want = WIFI_PS_NONE, s_ps_seen = -1;
+volatile uint32_t s_ps_fixes = 0;
 struct Cmd { CmdType t; char ssid[33]; char psk[65]; };
 QueueHandle_t s_q = nullptr;
 void post(CmdType t, const char *ssid = nullptr, const char *psk = nullptr);  // fwd: used by wifi_evt
@@ -522,7 +526,7 @@ void wifi_evt(void *, esp_event_base_t base, int32_t id, void *data) {
         // reconnect (or its own reset) with its default MIN_MODEM, which shows up as 100-350 ms
         // pings with ~30 % loss and TLS handshakes that time out.
         wifi_ps_type_t ps = WIFI_PS_MIN_MODEM;
-        const esp_err_t pe = esp_wifi_set_ps(WIFI_PS_NONE);
+        const esp_err_t pe = esp_wifi_set_ps((wifi_ps_type_t)s_ps_want);   // none, unless a test set another
         esp_wifi_get_ps(&ps);
         NV_LOGI(TAG, "connected '%s' ip=%s rssi=%d ps=%d (%s)", s_conn_ssid, s_conn_ip,
                 (int)s_conn_rssi, (int)ps, esp_err_to_name(pe));
@@ -769,6 +773,21 @@ void worker(void *) {
                 break;
             case C_SUPERVISE:
                 if (s_radio_ok) supervise();
+                // The C6 slave can drop back to its default MIN_MODEM on its own (seen on the ESP-NOW bridge of the
+                // ARCADIA band: pings of 100-600 ms with the radio dozing between beacons). Read it back every
+                // supervise tick (10 s) while associated and put back what the system wants.
+                if (s_radio_ok && s_state == NV_WIFI_CONNECTED) {
+                    wifi_ps_type_t ps = WIFI_PS_NONE;
+                    if (esp_wifi_get_ps(&ps) == ESP_OK) {
+                        s_ps_seen = (int)ps;
+                        if ((int)ps != s_ps_want) {
+                            esp_wifi_set_ps((wifi_ps_type_t)s_ps_want);
+                            s_ps_fixes++;
+                            NV_LOGW(TAG, "modem sleep was %d on the C6, set back to %d (%lu so far)", (int)ps, s_ps_want,
+                                    (unsigned long)s_ps_fixes);
+                        }
+                    }
+                }
                 break;
             case C_SAVE: {   // persist the saved-network list (see saved_store)
                 // Internal heap, not this 4 KB stack: ~800 B of credentials, only while writing.
@@ -913,6 +932,16 @@ bool nv_wifi_is_enabled(void) {
     if (!lock_ui()) return s_enabled;
     const bool v = s_enabled; unlock(); return v;
 }
+int nv_wifi_ps_seen(void) { return s_ps_seen; }
+int nv_wifi_ps_want(void) { return s_ps_want; }
+unsigned nv_wifi_ps_fixes(void) { return s_ps_fixes; }
+bool nv_wifi_set_ps_mode(int mode) {
+    if (mode < WIFI_PS_NONE || mode > WIFI_PS_MAX_MODEM) return false;
+    s_ps_want = mode;
+    if (!__atomic_load_n(&s_radio_ok, __ATOMIC_ACQUIRE)) return true;
+    return esp_wifi_set_ps((wifi_ps_type_t)mode) == ESP_OK;
+}
+
 bool nv_wifi_radio_ready(void) { return __atomic_load_n(&s_radio_ok, __ATOMIC_ACQUIRE); }
 
 nv_wifi_state_t nv_wifi_get_state(void) {

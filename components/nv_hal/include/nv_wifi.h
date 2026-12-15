@@ -86,6 +86,14 @@ nv_wifi_state_t nv_wifi_get_state(void);
 // link lost / no IP — those the service retries on its own.
 bool nv_wifi_last_fail_auth(void);
 
+// Modem sleep (WIFI_PS_*: 0 none, 1 min, 2 max). The system keeps the C6 at "none" (re-checked every 10 s);
+// nv_wifi_set_ps_mode changes what it keeps (console `wifi ps`, for latency tests). seen = last read back
+// from the C6 (-1 = not read yet); fixes = times the C6 had changed it on its own.
+int nv_wifi_ps_seen(void);
+int nv_wifi_ps_want(void);
+unsigned nv_wifi_ps_fixes(void);
+bool nv_wifi_set_ps_mode(int mode);
+
 // Trigger an async scan. Results land asynchronously; watch nv_wifi_scan_generation().
 void nv_wifi_start_scan(void);
 // Increments whenever the AP list changes — cheap change-detection for the UI poll.

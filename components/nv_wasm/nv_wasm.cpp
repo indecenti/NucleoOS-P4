@@ -87,6 +87,7 @@ struct RunReq {
     bool           game;         // ABI v2 game run: no opcode cap (present() is the liveness point)
     bool           w4;           // WASM-4 cart: the host drives start()/update() (w4_loop)
     bool           console;      // Terminal run: stdin pipe, argv, no opcode cap, output backpressure
+    bool           realtime;     // manifest "net_realtime" with "net": Bluetooth background reconnect rare
     const char    *args;         // console command line after the program name (Exec-owned)
     const char    *fallback;     // app.wasm to load instead when `mod` is an app.aot WAMR rejects
     void          *code_blk;     // app.aot: block placed for its native code (os_mmap_set_exec_handoff)
@@ -2293,9 +2294,43 @@ void release_module_bytes(RunReq *r, bool handoff) {
     pthread_mutex_unlock(&ex->lock);
 }
 
+// nv_bt is not a dependency of nv_wasm (and is absent from some builds): weak, called only if linked.
+extern "C" __attribute__((weak)) void nv_bt_realtime_hold(bool on);
+
+static void *run_worker_body(void *p);
+
 void *run_worker(void *p) {
     RunReq *r = static_cast<RunReq *>(p);
+    const bool rt = r->realtime && nv_bt_realtime_hold;
+    if (rt) nv_bt_realtime_hold(true);
+    void *res = run_worker_body(p);
+    if (rt) nv_bt_realtime_hold(false);
+    return res;
+}
+
+static void *run_worker_body(void *p) {
+    RunReq *r = static_cast<RunReq *>(p);
     r->ok = false; r->err[0] = '\0';
+#if CONFIG_WAMR_ENABLE_SHARED_MEMORY
+    // Threads the app starts itself (wasi-libc pthread_create -> WAMR "thread-spawn" -> pthread_create
+    // on THIS thread) take their attributes from this thread's esp_pthread config (WAMR's espidf_thread.c
+    // keeps it and only moves the stack to PSRAM). Without it they would get the defaults: priority 5,
+    // above the LVGL SW draw units, any core. ARCADIA Band runs its audio engine in one: pinned to core 0,
+    // AWAY from taskLVGL (core 1, priority 6: nv_hal.cpp) and nv_touch (core 1, priority 7), which preempted
+    // it for a whole frame (blocks of 23-47 ms measured on core 1 at priority 4); priority 5, above the
+    // LVGL draw units (3) and this worker (2). Wi-Fi/SDIO (esp_hosted, priority 23) and lwIP float on
+    // both cores and stay above it. The app's threads also carry its user data (thread_manager.c), so
+    // they may call the nv_* the app is allowed to (nv_net_send: lwIP sockets are thread-safe).
+    {
+        esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+        cfg.stack_size       = 32 * 1024;
+        cfg.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+        cfg.prio             = 5;
+        cfg.pin_to_core      = 0;
+        cfg.thread_name      = "wasm_thread";
+        esp_pthread_set_cfg(&cfg);
+    }
+#endif
 
     // Bytecode: WAMR loads from a MUTABLE buffer (fast-interp rewrites opcodes in place) -> copy
     // per run. An AOT image is never written by the loader: its code is copied into executable
@@ -2949,6 +2984,7 @@ bool read_manifest(const char *dir, const char *id, nv_wasm_app_t *out) {
              (cJSON_IsString(je) && je->valuestring) ? je->valuestring : "run");
     out->ram_budget = clamp_u32(json_u32(root, "ram_budget", 256u * 1024), kMinHeap, kMaxHeap);
     out->stack_kb   = clamp_u32(json_u32(root, "stack_kb", kDefStackKb), kMinStackKb, kMaxStackKb);
+    out->net_realtime = cJSON_IsTrue(cJSON_GetObjectItem(root, "net_realtime"));
     out->timeout_ms = clamp_u32(json_u32(root, "timeout_ms", kDefTimeoutMs),
                                 kMinTimeoutMs, kMaxTimeoutMs);
     out->abi        = json_u32(root, "abi", 1);
@@ -3685,6 +3721,7 @@ nv_wrun_id_t nv_wasm_exec_start(const nv_wasm_app_t *app, char *err, size_t err_
     s_exec.req.w4         = app->w4;
     snprintf(s_exec.args, sizeof s_exec.args, "%s", cargs);
     s_exec.req.console    = console;
+    s_exec.req.realtime   = app->net_realtime && (s_exec.req.perms & NV_WPERM_NET);
     s_exec.req.args       = s_exec.args;   // Exec-owned: outlives the run
     s_exec.req.fallback   = aot ? s_exec.app.wasm_path : nullptr;   // s_exec.app outlives the run
     s_exec.req.code_blk   = code_blk;

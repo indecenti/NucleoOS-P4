@@ -244,7 +244,7 @@ extern "C" {
 
 // Version of the host-import ABI implemented by this OS build (manifest "abi" is checked
 // against it at run time).
-#define NV_WASM_ABI 20   // 20: VoxelSpaceNG terrain engine (vs_*); 19: turned scaled canvas (gfx_set_rotation); 18: the system downloader (dl_*); 17: full-screen terminal programs (tty); 16: Vertice 1.5
+#define NV_WASM_ABI 21   // 21: app threads (WASI thread-spawn + shared memory, wasm32-wasip1-threads); 20: VoxelSpaceNG terrain engine (vs_*); 19: turned scaled canvas (gfx_set_rotation); 18: the system downloader (dl_*); 17: full-screen terminal programs (tty); 16: Vertice 1.5
 
 // Initialize the WAMR runtime once (idempotent). Returns false if it could not start.
 bool nv_wasm_init(void);
@@ -303,6 +303,8 @@ typedef struct {
     char     entry[24];        // exported entry function (default "run")
     uint32_t ram_budget;       // bytes; also the module instance heap (clamped 64 KB … 16 MB)
     uint32_t stack_kb;         // WASM operand stack, KB (manifest "stack_kb", clamped 4 … 256)
+    bool     net_realtime;     // manifest "net_realtime": real-time network traffic (with "net"): while it
+                               // runs, Bluetooth's background reconnect is rare (nv_bt_realtime_hold)
     uint32_t timeout_ms;       // run watchdog (manifest "timeout_ms", clamped 1 s … 120 s)
     uint32_t abi;              // required host ABI (manifest "abi", default 1)
     uint32_t perms;            // OR of nv_wperm_t

@@ -4,6 +4,16 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+// the freestanding SDK's nv_snprintf/nv_vsnprintf, for apps that build both ways (here: libc's vsnprintf)
+int nv_vsnprintf(char *out, size_t n, const char *fmt, va_list ap) { return vsnprintf(out, n, fmt, ap); }
+int nv_snprintf(char *out, size_t n, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    const int r = vsnprintf(out, n, fmt, ap);
+    va_end(ap);
+    return r;
+}
+
 void nv_printf(const char *fmt, ...) {
     char out[256];
     va_list ap;

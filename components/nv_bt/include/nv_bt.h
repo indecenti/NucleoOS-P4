@@ -84,6 +84,9 @@ void nv_bt_init(void);
 
 // Turn Bluetooth on / off (persisted). Off disconnects every pad and stops the host.
 void nv_bt_set_enabled(bool on);
+// An app with "net_realtime" holds this while it runs (nv_wasm): the background reconnect of paired
+// devices that are off runs only 5 s every 60, so it stops sharing the C6 radio with the app's traffic.
+void nv_bt_realtime_hold(bool on);
 bool nv_bt_is_enabled(void);
 void nv_bt_status(nv_bt_status_t *out);
 

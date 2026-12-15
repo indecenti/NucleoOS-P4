@@ -183,6 +183,14 @@ NV_IMPORT("nv", "gfx_bg_restore") void nv_gfx_bg_restore(int32_t x, int32_t y, i
 // starts at 0. Returns q, or -1 when refused (no "gfx", a 1:1 canvas, a WASM-4 cart, Vertice in use).
 NV_IMPORT("nv", "gfx_set_rotation") int32_t nv_gfx_set_rotation(int32_t quarter_turns);
 
+// ---- ABI v21 threads (manifest "abi": 21; WASI apps built for wasm32-wasip1-threads) ---------------
+// pthread_create of wasi-libc works (WASI "thread-spawn" + shared memory, link with --import-memory
+// --export-memory --shared-memory --max-memory=<ram_budget>). The app's threads run on core 0 at
+// priority 5 (the UI's LVGL task is on core 1): for work that must keep time (ARCADIA Band's audio
+// engine). They carry the app's permissions: nv_net_send works from them (lwIP is thread-safe); keep
+// drawing and the rest of nv_* on the main thread. The whole ram_budget is allocated at start (a
+// shared memory cannot move). Link with --initial-memory = --max-memory: growing a shared memory
+// (memory.grow, e.g. malloc via sbrk) hangs the runtime on this firmware.
 // ---- ABI v20 VoxelSpaceNG terrain engine (manifest "abi": 20, permission "gfx") ----------------------
 // A Voxel Space heightfield world rendered natively on BOTH cores (SRAM strips + DMA) straight into the
 // canvas. Files in the app's data/ folder: <world>.vsw and <sky>.vss (voxelspace-esp32 tools/bake.py);

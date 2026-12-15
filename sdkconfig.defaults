@@ -138,6 +138,10 @@ CONFIG_WAMR_ENABLE_REF_TYPES=y
 # /wasi (nv_wasm_wasi) joins console, /dev/null, /sdcard and the lwIP fd range: 8 was near full.
 CONFIG_VFS_MAX_COUNT=12
 # CONFIG_WAMR_ENABLE_LIB_PTHREAD is not set
+# Threads for apps (ARCADIA Band's audio engine on the second core): shared memory + WAMR's standard
+# wasi-threads ("wasi" "thread-spawn", what wasi-libc's pthread_create uses), turned on together in
+# reference/.../esp-idf/wamr/CMakeLists.txt. App threads: core 0, priority 5 (nv_wasm.cpp run_worker).
+CONFIG_WAMR_ENABLE_SHARED_MEMORY=y
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 
 # --- LVGL render performance (touch responsiveness) ---

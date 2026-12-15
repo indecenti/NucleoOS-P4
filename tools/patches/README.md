@@ -71,3 +71,21 @@ cmake -S reference/wasm-micro-runtime/wamr-compiler -B /root/wamrc-build -G Ninj
   -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
 ninja -C /root/wamrc-build
 ```
+
+## esp_hosted-2.12.9-sdio-tx-wait.patch — `managed_components/espressif__esp_hosted` (2.12.9)
+
+`managed_components/` is git-ignored and refilled by the component manager: re-apply after a fresh
+download or a version bump (it is not upstream yet: espressif/esp-hosted-mcu#271 is open and also
+applies to 2.13.x and 3.x).
+
+```
+git -C managed_components/espressif__esp_hosted apply --ignore-whitespace ../../tools/patches/esp_hosted-2.12.9-sdio-tx-wait.patch
+```
+
+What it changes (`host/drivers/transport/sdio/sdio_drv.c`): when the co-processor has no free RX
+buffers, the SDIO write task waited up to ~0.5 s **holding the bus lock** (so the RX task could not
+drain the co-processor, which may itself be waiting for the host to read), slept with `usleep()`
+(a busy wait below one tick) and then dropped the packet silently. Now the bus lock is released while
+sleeping, the sleep is a task delay of 1..10 ms, the wait is bounded at 200 ms, and every drop is
+counted per interface (`nv_sdio_tx_drop[]`, `nv_sdio_tx_waits`, `nv_sdio_tx_wait_max_ms`, shown by
+`wifi status`) with a warning at most every 5 s. No RPC or protocol change: works with any C6 firmware.

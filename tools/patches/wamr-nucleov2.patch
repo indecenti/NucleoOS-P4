@@ -1,8 +1,20 @@
 diff --git a/build-scripts/esp-idf/wamr/CMakeLists.txt b/build-scripts/esp-idf/wamr/CMakeLists.txt
-index d851ed4c..a3c2ddc7 100644
+index d851ed4c..a2b08826 100644
 --- a/build-scripts/esp-idf/wamr/CMakeLists.txt
 +++ b/build-scripts/esp-idf/wamr/CMakeLists.txt
-@@ -76,6 +76,16 @@ if (NOT CMAKE_BUILD_EARLY_EXPANSION)
+@@ -50,6 +50,11 @@ if (NOT CMAKE_BUILD_EARLY_EXPANSION)
+ 
+   if (CONFIG_WAMR_ENABLE_SHARED_MEMORY)
+     set (WAMR_BUILD_SHARED_MEMORY 1)
++    # NucleoV2-local: with shared memory, apps may also run threads: wasi-libc's pthread_create ->
++    # the standard "wasi" "thread-spawn" import (wasm32-wasip1-threads). Not CONFIG_WAMR_ENABLE_LIB_PTHREAD:
++    # that is WAMR's own pthread API (env.pthread_create), which wasi-libc does not use.
++    # lib_wasi_threads also turns on THREAD_MGR (already on) and BULK_MEMORY.
++    set (WAMR_BUILD_LIB_WASI_THREADS 1)
+   endif ()
+ 
+   if (CONFIG_WAMR_ENABLE_MEMORY_PROFILING)
+@@ -76,6 +81,16 @@ if (NOT CMAKE_BUILD_EARLY_EXPANSION)
      set (WAMR_BUILD_LIB_PTHREAD 1)
    endif ()
  
@@ -19,7 +31,7 @@ index d851ed4c..a3c2ddc7 100644
    set (WAMR_ROOT_DIR ${CMAKE_CURRENT_LIST_DIR}/../../..)
    include (${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake)
  
-@@ -91,7 +101,7 @@ endif ()
+@@ -91,7 +106,7 @@ endif ()
  
  idf_component_register(SRCS ${srcs}
                         INCLUDE_DIRS ${include_dirs}
@@ -28,7 +40,7 @@ index d851ed4c..a3c2ddc7 100644
                         KCONFIG ${CMAKE_CURRENT_LIST_DIR}/Kconfig)
  
  target_compile_options(${COMPONENT_LIB} PRIVATE "-Wno-format")
-@@ -113,3 +123,10 @@ endif ()
+@@ -113,3 +128,10 @@ endif ()
  if (CONFIG_WAMR_ENABLE_INTERP)
    target_compile_definitions(${COMPONENT_LIB} PUBLIC -DWASM_ENABLE_INTERP=1)
  endif ()
@@ -176,6 +188,22 @@ index 949e5747..b8f82e34 100644
      for (;;) {
          size_t bytes_read = 0;
          char *buf;
+diff --git a/core/iwasm/libraries/thread-mgr/thread_manager.c b/core/iwasm/libraries/thread-mgr/thread_manager.c
+index c11b20ef..19f3fdf7 100644
+--- a/core/iwasm/libraries/thread-mgr/thread_manager.c
++++ b/core/iwasm/libraries/thread-mgr/thread_manager.c
+@@ -717,6 +717,11 @@ wasm_cluster_create_thread(WASMExecEnv *exec_env,
+     if (!new_exec_env)
+         goto fail1;
+ 
++    /* NucleoV2-local: a thread the app starts carries the app's embedder data (NucleoOS keeps the
++       app's permissions and run state there): without it every host call from the thread is
++       refused, so an audio thread could not send its own packets. */
++    new_exec_env->user_data = exec_env->user_data;
++
+     if (is_aux_stack_allocated) {
+         /* Set aux stack for current thread */
+         if (!wasm_exec_env_set_aux_stack(new_exec_env, aux_stack_start,
 diff --git a/core/shared/platform/esp-idf/espidf_memmap.c b/core/shared/platform/esp-idf/espidf_memmap.c
 index b0c493d2..dfa41150 100644
 --- a/core/shared/platform/esp-idf/espidf_memmap.c
@@ -362,6 +390,24 @@ index b0c493d2..dfa41150 100644
  
  #if (WASM_MEM_DUAL_BUS_MIRROR != 0)
  void *
+diff --git a/core/shared/platform/esp-idf/espidf_thread.c b/core/shared/platform/esp-idf/espidf_thread.c
+index cb68df8b..a6863016 100644
+--- a/core/shared/platform/esp-idf/espidf_thread.c
++++ b/core/shared/platform/esp-idf/espidf_thread.c
+@@ -111,7 +111,12 @@ os_thread_create_with_prio(korp_tid *tid, thread_start_routine_t start,
+     targ->arg = arg;
+ 
+ #ifdef CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+-    esp_pthread_cfg_t default_config = esp_pthread_get_default_config();
++    /* NucleoV2-local: keep the CALLER's pthread config (priority, core, name: nv_wasm sets them for
++       the threads an app starts) and only move the stack to PSRAM. The upstream code reset it to
++       the defaults (priority 5, any core) on every thread. */
++    esp_pthread_cfg_t default_config;
++    if (esp_pthread_get_cfg(&default_config) != ESP_OK)
++        default_config = esp_pthread_get_default_config();
+ 
+     default_config.stack_alloc_caps = MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM;
+     ESP_ERROR_CHECK(esp_pthread_set_cfg(&default_config));
 diff --git a/core/shared/platform/esp-idf/platform_internal.h b/core/shared/platform/esp-idf/platform_internal.h
 index a704bb0f..68d157b3 100644
 --- a/core/shared/platform/esp-idf/platform_internal.h

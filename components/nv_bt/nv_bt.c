@@ -514,7 +514,21 @@ static int reconnect_list(ble_addr_t *out, int max) {
 // joined Wi-Fi after 2.5 to 11.5 minutes instead of ~30 s (measured). While Wi-Fi is enabled but not
 // connected, the background reconnect runs only 5 s in every 20; with Wi-Fi up (or off) it always
 // runs. A device still comes back within ~20 s; a user-initiated connect or scan is never held.
+// Apps that declare "net_realtime" in their manifest (ARCADIA Band streams audio to the band) hold this
+// while they run: the background reconnect then runs only 5 s every 60. Measured with two paired but
+// switched-off HID devices: ping to the board 506 ms on average with the reconnect scanning, 246 ms
+// without (firmware 3, 2026-12-15). A user-initiated connect or scan is never held.
+static int s_rt_hold;
+
+void nv_bt_realtime_hold(bool on) {
+    const int n = __atomic_add_fetch(&s_rt_hold, on ? 1 : -1, __ATOMIC_ACQ_REL);
+    if (n < 0) __atomic_store_n(&s_rt_hold, 0, __ATOMIC_RELEASE);
+    NV_LOGI(TAG, "background reconnect %s (real-time network apps: %d)", n > 0 ? "rare (5 s every 60)" : "normal",
+            n > 0 ? n : 0);
+}
+
 static bool background_reconnect_allowed(void) {
+    if (__atomic_load_n(&s_rt_hold, __ATOMIC_ACQUIRE) > 0) return (esp_timer_get_time() / 1000000LL) % 60 < 5;
     if (!nv_wifi_is_enabled() || nv_wifi_get_state() == NV_WIFI_CONNECTED) return true;
     return (esp_timer_get_time() / 1000000LL) % 20 < 5;
 }
@@ -1885,6 +1899,7 @@ void nv_bt_init(void) {
     NV_LOGI(TAG, "Bluetooth not built into this firmware");
 }
 void nv_bt_set_enabled(bool on) { s_on = on; nv_config_set_bool("bt_on", on); }
+void nv_bt_realtime_hold(bool on) { (void)on; }
 bool nv_bt_is_enabled(void) { return s_on; }
 void nv_bt_status(nv_bt_status_t *out) {
     if (!out) return;

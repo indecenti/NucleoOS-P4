@@ -3233,12 +3233,23 @@ int b_cfg(Ctx &c) {
 }
 
 // wifi [status|scan|on|off|join SSID [PASS]|leave|forget SSID]
+// esp_hosted SDIO TX diagnostics (tools/patches/esp_hosted-2.12.9-sdio-tx-wait.patch, esp-hosted-mcu #271):
+// weak, so a build without the patch still links (the line is then left out).
+extern "C" __attribute__((weak)) volatile uint32_t nv_sdio_tx_drop[];
+extern "C" __attribute__((weak)) volatile uint32_t nv_sdio_tx_waits;
+extern "C" __attribute__((weak)) volatile uint32_t nv_sdio_tx_wait_max_ms;
+
 int b_wifi(Ctx &c) {
     const char *sub = c.argc > 1 ? c.argv[1] : "status";
     if (!strcmp(sub, "status")) {
         char ssid[33], ip[20]; int8_t rssi = 0;
         if (!nv_wifi_is_enabled()) outf(c, "off\n");
-        else if (nv_wifi_get_connected(ssid, sizeof ssid, ip, sizeof ip, &rssi)) outf(c, "up %s %s %ddBm\n", ssid, ip, rssi);
+        else if (nv_wifi_get_connected(ssid, sizeof ssid, ip, sizeof ip, &rssi))
+            outf(c, "up %s %s %ddBm ps=%d (want %d, fixed %u)\n", ssid, ip, rssi, nv_wifi_ps_seen(), nv_wifi_ps_want(), nv_wifi_ps_fixes());
+        if (&nv_sdio_tx_waits)   // ESP_STA_IF 0, ESP_SERIAL_IF 2, ESP_HCI_IF 3, ESP_PRIV_IF 4
+            outf(c, "sdio tx: waited %lu times (max %lu ms), dropped sta %lu rpc %lu hci %lu priv %lu\n",
+                 (unsigned long)nv_sdio_tx_waits, (unsigned long)nv_sdio_tx_wait_max_ms, (unsigned long)nv_sdio_tx_drop[0],
+                 (unsigned long)nv_sdio_tx_drop[2], (unsigned long)nv_sdio_tx_drop[3], (unsigned long)nv_sdio_tx_drop[4]);
         else outf(c, "on, not connected\n");
         return 0;
     }
@@ -3267,9 +3278,14 @@ int b_wifi(Ctx &c) {
         }
         errf(c, "wifi: %s: no link after 15 s (wrong password?)\n", c.argv[2]); return 1;
     }
+    if (!strcmp(sub, "ps") && c.argc > 2) {   // modem sleep: none (default) | min | max, for latency tests
+        const int m = !strcmp(c.argv[2], "none") ? 0 : !strcmp(c.argv[2], "min") ? 1 : !strcmp(c.argv[2], "max") ? 2 : -1;
+        if (m < 0 || !nv_wifi_set_ps_mode(m)) { errf(c, "usage: wifi ps none|min|max\n"); return 1; }
+        outf(c, "wifi ps %s\n", c.argv[2]); return 0;
+    }
     if (!strcmp(sub, "leave")) { nv_wifi_disconnect(); return 0; }
     if (!strcmp(sub, "forget") && c.argc > 2) { nv_wifi_forget(c.argv[2]); return 0; }
-    errf(c, "usage: wifi [status|scan|on|off|join SSID [PASS]|leave|forget SSID]\n");
+    errf(c, "usage: wifi [status|scan|on|off|join SSID [PASS]|ps none|min|max|leave|forget SSID]\n");
     return 1;
 }
 // ---------------------------------------------------------------- home automation (Home Assistant)
@@ -7181,7 +7197,7 @@ const Builtin kBuiltins[] = {
     {"printf", b_printf, "printf FORMAT [ARG...]", "formatted output"},
     {"ps", b_ps, "ps", "system services"},
     {"cfg", b_cfg, "cfg [KEY [VALUE]] | cfg export > F | cfg import F", "system settings (live): brightness, dnd, thmode, ha_url..."},
-    {"wifi", b_wifi, "wifi [status|scan|on|off|join SSID [PASS]|leave|forget SSID]", "Wi-Fi networks"},
+    {"wifi", b_wifi, "wifi [status|scan|on|off|join SSID [PASS]|ps none|min|max|leave|forget SSID]", "Wi-Fi networks"},
     {"pwd", b_pwd, "pwd", "print the working directory"},
     {"realpath", b_realpath, "realpath PATH...", "absolute path"},
     {"reboot", b_reboot, "reboot", "restart the device"},

@@ -1,0 +1,89 @@
+diff --git a/host/drivers/transport/sdio/sdio_drv.c b/host/drivers/transport/sdio/sdio_drv.c
+index 6dff357f..642eb232 100644
+--- a/host/drivers/transport/sdio/sdio_drv.c
++++ b/host/drivers/transport/sdio/sdio_drv.c
+@@ -73,6 +73,7 @@
+ // limitations under the License.
+ 
+ /** Includes **/
++#include "esp_timer.h"   /* NucleoOS patch: drop-warning rate limit */
+ #include "string.h"
+ #include "sdio_drv.h"
+ #include "sdio_reg.h"
+@@ -528,12 +529,22 @@ static int sdio_get_len_from_slave(uint32_t *rx_size, bool is_lock_needed)
+ 
+ #define MAX_BUFF_FETCH_PERIODICITY 30000
+ 
++/* NucleoOS patch (esp-hosted-mcu #271): the wait for co-processor buffers used to hold the bus lock
++ * for up to ~0.5 s (the RX task could not read from the co-processor meanwhile, which can also be
++ * waiting for the host to drain it), spin in usleep() below one tick, and drop packets silently.
++ * Now: the bus lock is released while sleeping, the sleep is a real task delay (1..10 ms), the
++ * whole wait is bounded (NV_SDIO_TX_WAIT_MAX_MS) and every drop is counted per interface. */
++#define NV_SDIO_TX_WAIT_MAX_MS            200
++volatile uint32_t nv_sdio_tx_drop[ESP_MAX_IF];  /* packets dropped: co-processor without buffers */
++volatile uint32_t nv_sdio_tx_waits;             /* times the write task had to wait for buffers */
++volatile uint32_t nv_sdio_tx_wait_max_ms;       /* longest of those waits */
++
+ static int sdio_is_write_buffer_available(uint32_t buf_needed)
+ {
+ 	static uint32_t buf_available = 0;
+ 	uint8_t retry = MAX_WRITE_BUF_RETRIES;
+ 	uint32_t max_retry_sdio_not_responding = 2;
+-	uint32_t interval_us = 400;
++	uint32_t interval_ms = 1, waited_ms = 0;
+ 
+ 	/*If buffer needed are less than buffer available
+ 	  then only read for available buffer number from slave*/
+@@ -561,15 +572,27 @@ static int sdio_is_write_buffer_available(uint32_t buf_needed)
+ 
+ 				ESP_LOGV(TAG, "Retry get write buffers %d", retry);
+ 				retry--;
+-
+-				g_h.funcs->_h_usleep(interval_us);
+-				if (interval_us < MAX_BUFF_FETCH_PERIODICITY) {
+-					interval_us += 400;
+-				}
++				if (waited_ms >= NV_SDIO_TX_WAIT_MAX_MS)
++					retry = 0;
++				if (!retry)
++					break;
++
++				/* sleep without the bus: RX keeps draining the co-processor */
++				SDIO_DRV_UNLOCK();
++				g_h.funcs->_h_msleep(interval_ms);
++				SDIO_DRV_LOCK();
++				waited_ms += interval_ms;
++				if (interval_ms < 10)
++					interval_ms++;
+ 				continue;
+ 			}
+ 			break;
+ 		}
++		if (waited_ms) {
++			nv_sdio_tx_waits++;
++			if (waited_ms > nv_sdio_tx_wait_max_ms)
++				nv_sdio_tx_wait_max_ms = waited_ms;
++		}
+ 	}
+ 
+ 	if (buf_available >= buf_needed)
+@@ -703,6 +726,19 @@ static void sdio_write_task(void const* pvParameters)
+ 		ret = sdio_is_write_buffer_available(buf_needed);
+ 		if (ret != BUFFER_AVAILABLE) {
+ 			ESP_LOGV(TAG, "no SDIO write buffers on slave device");
++			if (payload_header->if_type < ESP_MAX_IF)
++				nv_sdio_tx_drop[payload_header->if_type]++;
++			{
++				static uint32_t last_warn_ms;
++				const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
++				if (now_ms - last_warn_ms > 5000) {
++					last_warn_ms = now_ms;
++					ESP_LOGW(TAG, "co-processor without RX buffers: dropped if %u (drops sta %lu serial %lu hci %lu priv %lu)",
++						payload_header->if_type, (unsigned long)nv_sdio_tx_drop[ESP_STA_IF],
++						(unsigned long)nv_sdio_tx_drop[ESP_SERIAL_IF], (unsigned long)nv_sdio_tx_drop[ESP_HCI_IF],
++						(unsigned long)nv_sdio_tx_drop[ESP_PRIV_IF]);
++				}
++			}
+ #if ESP_PKT_STATS
+ 			if (payload_header->if_type == ESP_STA_IF)
+ 				pkt_stats.sta_tx_out_drop++;
