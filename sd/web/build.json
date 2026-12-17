@@ -204,11 +204,11 @@
  ],
  "apps_dir": "apps",
  "base": "/",
- "bytes": 32005973,
+ "bytes": 32026705,
  "caps_row": {
   "since": "1.2.118"
  },
- "commit": "59606b1823569d49782109ca8938e8012fad43de",
+ "commit": "fa303a2c6f8cc7bf4a40acb2f801832a3a445431",
  "edition": "p4",
  "externals": [
   {
@@ -527,7 +527,7 @@
  "format": 1,
  "generator": "nucleo-webos tools/build.py",
  "gz_twins": 672,
- "hash": "ed0af6e6c01b42238483c50643b18e8ce008121e65f6c6926d56c11b6ce138c1",
+ "hash": "895f0062f3ec78338d672402d918c7daeab804b47bb4a617992cec6f204884ab",
  "left_out": [
   {
    "id": "cast",
@@ -600,31 +600,33 @@
   "community",
   "pdf-editor",
   "scoreboard",
-  "video-studio"
+  "video-studio",
+  "writer"
  ],
  "never_shipped": {
-  "app sources, tests and docs outside www/ (only manifest.json and www/ ship)": 14,
-  "build metadata: decides which apps enter a build, never read at runtime": 44,
+  "app sources, tests and docs outside www/ (only manifest.json and www/ ship)": 15,
+  "build metadata: decides which apps enter a build, never read at runtime": 45,
   "build scripts": 1,
-  "channel metadata: read by nucleoos-webapps-store's publishing tool": 2,
+  "channel metadata: read by nucleoos-webapps-store's publishing tool": 3,
   "decoder sources and their build scripts (the built .wasm sits in www/)": 4,
   "git/npm metadata (.gitattributes, .npmignore...)": 2,
+  "p4 profile: a Store app (web channel, about 1 MB with the word list): installed from the Store, never built in": 19,
   "p4 profile: a Store app (web channel, about 2 MB with pdf.js): installed from the Store, never built in": 18,
   "p4 profile: heavy runtime or model the app fetches from its CDN when it is not on the card (Vosk, WebLLM/wllama, ONNX); also kept out of the P4 repo, which commits sd/web": 10,
   "p4 profile: in-browser speech for ANIMA's own page, which the P4 does not list (its voice is on the device)": 1,
   "p4 profile: not in the P4's app list (sd/web/apps.json): built, never shown": 29,
   "tests": 6
  },
- "profile_sha256": "1f68b9fa5f458ece4c6aeffe3cd99bde79ecbc24e72a2dac7c8ecd87041c85cc",
+ "profile_sha256": "ee3e3e1fb1ae157f4edc95a60ba8c8140796b80bab0a0abcce3f538d61041e00",
  "shell": {
-  "cache": "nucleo-shell-v166-b07c2b1707c6",
-  "hash": "b07c2b1707c6"
+  "cache": "nucleo-shell-v166-617309a6c476",
+  "hash": "617309a6c476"
  },
  "shell_dir": "",
  "uncommitted_files": 0,
  "webos": {
   "contract": "1",
-  "core": 4,
+  "core": 5,
   "webos": "1.0.0"
  }
 }

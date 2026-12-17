@@ -26,7 +26,7 @@
     "zh": 100
   },
   "surfaces": 42,
-  "totalKeys": 4398,
+  "totalKeys": 4399,
   "namespaces": {
     "agent": 161,
     "anima": 193,
@@ -68,7 +68,7 @@
     "terminal": 32,
     "unit-converter": 21,
     "video-player": 117,
-    "weather": 41,
+    "weather": 42,
     "wifi-scanner": 29
   }
 }
