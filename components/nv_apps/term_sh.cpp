@@ -29,6 +29,7 @@
 #include "nv_ota.h"
 #include "nv_time.h"
 #include "nv_wifi.h"
+#include "nv_sdio_clock.h"
 #include "nv_hal.h"
 #include "nv_service_mgr.h"
 #include "nv_memory_broker.h"
@@ -3232,7 +3233,7 @@ int b_cfg(Ctx &c) {
     return 0;
 }
 
-// wifi [status|scan|on|off|join SSID [PASS]|leave|forget SSID]
+// wifi [status|scan|on|off|join SSID [PASS]|sdio [40|20|10]|leave|forget SSID]
 // esp_hosted SDIO TX diagnostics (tools/patches/esp_hosted-2.12.9-sdio-tx-wait.patch, esp-hosted-mcu #271):
 // weak, so a build without the patch still links (the line is then left out).
 extern "C" __attribute__((weak)) volatile uint32_t nv_sdio_tx_drop[];
@@ -3251,6 +3252,25 @@ int b_wifi(Ctx &c) {
                  (unsigned long)nv_sdio_tx_waits, (unsigned long)nv_sdio_tx_wait_max_ms, (unsigned long)nv_sdio_tx_drop[0],
                  (unsigned long)nv_sdio_tx_drop[2], (unsigned long)nv_sdio_tx_drop[3], (unsigned long)nv_sdio_tx_drop[4]);
         else outf(c, "on, not connected\n");
+        outf(c, "sdio clock: %lu kHz (build %lu, saved %lu, bus failures since power-on %lu)\n",
+             (unsigned long)nv_sdio_clock_khz(), (unsigned long)nv_sdio_clock_default(),
+             (unsigned long)nv_sdio_clock_saved(), (unsigned long)nv_sdio_clock_falls());
+        return 0;
+    }
+    // wifi sdio [40|20|10]: the clock of the bus to the C6 from the next boot on (nv_sdio_clock.h).
+    if (!strcmp(sub, "sdio")) {
+        if (c.argc > 2) {
+            const uint32_t khz = (uint32_t)atoi(c.argv[2]) * 1000;
+            if (!nv_sdio_clock_set(khz)) {
+                errf(c, "usage: wifi sdio [%lu|20|10]  (MHz)\n", (unsigned long)nv_sdio_clock_default() / 1000);
+                return 1;
+            }
+            outf(c, "sdio clock %lu kHz from the next boot (reboot)\n", (unsigned long)khz);
+            return 0;
+        }
+        outf(c, "sdio clock: %lu kHz (build %lu, saved %lu, bus failures since power-on %lu)\n",
+             (unsigned long)nv_sdio_clock_khz(), (unsigned long)nv_sdio_clock_default(),
+             (unsigned long)nv_sdio_clock_saved(), (unsigned long)nv_sdio_clock_falls());
         return 0;
     }
     if (!strcmp(sub, "on") || !strcmp(sub, "off")) { nv_wifi_set_enabled(sub[1] == 'n'); outf(c, "wifi %s\n", sub); return 0; }
@@ -3285,7 +3305,7 @@ int b_wifi(Ctx &c) {
     }
     if (!strcmp(sub, "leave")) { nv_wifi_disconnect(); return 0; }
     if (!strcmp(sub, "forget") && c.argc > 2) { nv_wifi_forget(c.argv[2]); return 0; }
-    errf(c, "usage: wifi [status|scan|on|off|join SSID [PASS]|ps none|min|max|leave|forget SSID]\n");
+    errf(c, "usage: wifi [status|scan|on|off|join SSID [PASS]|ps none|min|max|sdio [40|20|10]|leave|forget SSID]\n");
     return 1;
 }
 // ---------------------------------------------------------------- home automation (Home Assistant)

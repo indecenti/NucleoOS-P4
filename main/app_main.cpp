@@ -31,6 +31,7 @@
 #include "nv_sd.h"
 #include "nv_backup.h"
 #include "nv_wifi.h"
+#include "nv_sdio_clock.h"
 #include "nv_eth.h"
 #include "nv_ui.h"
 #include "nv_icons.h"   // compressed launcher icons, inflated into PSRAM at boot
@@ -139,7 +140,10 @@ extern "C" void app_main(void) {
     nv_event_init();
     nv_event_subscribe(NV_EV_LOW_MEMORY, on_lowmem_evt, nullptr);
     nv_config_init();
-    nv_sd_mount();     // early + non-fatal: settings restore reads the card before UI config is read
+    // SDIO clock to the C6: a board whose bus failed at 40 MHz keeps the lower clock it fell back to
+    // (issue #6). Nothing happens on a board whose bus never failed. May restart once, right here.
+    nv_sdio_clock_boot(nv_ota_confirmed());
+    nv_sd_mount();    // early + non-fatal: settings restore reads the card before UI config is read
     nv_appstore_content_recover();   // finish a content folder swap a power cut interrupted (web, ANIMA)
     nv_appstore_security_init();     // app.aot runs natively only when the store signed those bytes
     nv_backup_init();  // if NVS was wiped, restore prefs from the SD backup; then auto-back-up

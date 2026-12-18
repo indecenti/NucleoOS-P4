@@ -3,6 +3,7 @@ idf_component_register(
         "nv_hal.cpp"
         "nv_sd.cpp"
         "nv_wifi.cpp"
+        "nv_sdio_clock.c"
         "nv_eth.cpp"
         "nv_rtc.cpp"
         "nv_backup.cpp"
@@ -41,6 +42,7 @@ idf_component_register(
         nvs_flash
         esp_timer
         esp_wifi_remote
+        esp_hosted       # nv_sdio_clock: esp_hosted_sdio_set_config()
         esp_wifi
         esp_netif
         esp_event
