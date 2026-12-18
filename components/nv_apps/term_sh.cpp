@@ -7217,7 +7217,7 @@ const Builtin kBuiltins[] = {
     {"printf", b_printf, "printf FORMAT [ARG...]", "formatted output"},
     {"ps", b_ps, "ps", "system services"},
     {"cfg", b_cfg, "cfg [KEY [VALUE]] | cfg export > F | cfg import F", "system settings (live): brightness, dnd, thmode, ha_url..."},
-    {"wifi", b_wifi, "wifi [status|scan|on|off|join SSID [PASS]|ps none|min|max|leave|forget SSID]", "Wi-Fi networks"},
+    {"wifi", b_wifi, "wifi [status|scan|on|off|join SSID [PASS]|ps none|min|max|sdio [40|20|10]|leave|forget SSID]", "Wi-Fi networks"},
     {"pwd", b_pwd, "pwd", "print the working directory"},
     {"realpath", b_realpath, "realpath PATH...", "absolute path"},
     {"reboot", b_reboot, "reboot", "restart the device"},

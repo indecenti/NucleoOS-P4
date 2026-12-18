@@ -93,7 +93,7 @@ symbolic links, users and permissions. Use `xargs` instead of loops, for example
 | `printf` | `printf FORMAT [ARG...]` | formatted output |
 | `ps` | `ps` | system services |
 | `cfg` | `cfg [KEY [VALUE]] \| cfg export > F \| cfg import F` | system settings (live): brightness, dnd, thmode, ha_url... |
-| `wifi` | `wifi [status\|scan\|on\|off\|join SSID [PASS]\|leave\|forget SSID]` | Wi-Fi networks |
+| `wifi` | `wifi [status\|scan\|on\|off\|join SSID [PASS]\|ps none\|min\|max\|sdio [40\|20\|10]\|leave\|forget SSID]` | Wi-Fi networks |
 | `pwd` | `pwd` | print the working directory |
 | `realpath` | `realpath PATH...` | absolute path |
 | `reboot` | `reboot` | restart the device |
