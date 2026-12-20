@@ -506,6 +506,30 @@ constexpr char kWebMissingPage[] =
     "'Use the board: Settings > System content. / Usa la scheda: Impostazioni > Contenuti di sistema.'}"
     "catch(e){s.textContent=String(e)}}</script></body></html>";
 
+// A web app the Store installed from the browser: /apps/<id>/<rest> -> STORE_APPS_DIR/<id>/www/<rest>, only when
+// no system app has the id (WEB_ROOT/apps/<id>) and the folder holds the signed package the Store verified.
+constexpr const char *kStoreAppsDir = STORE_APPS_DIR;   // capability apps.install (nucleo-webos capabilities.json)
+bool store_app_id_ok(const char *s, size_t n) {
+    if (n < 2 || n > 32 || !islower((unsigned char)s[0])) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!islower((unsigned char)s[i]) && !isdigit((unsigned char)s[i]) && s[i] != '-') return false;
+    return true;
+}
+void store_app_path(const char *uri, char *phys, size_t n) {
+    if (strncmp(uri, "/apps/", 6)) return;
+    const char *id = uri + 6, *sl = strchr(id, '/');
+    size_t il = sl ? (size_t)(sl - id) : strlen(id);
+    if (!store_app_id_ok(id, il)) return;
+    char probe[128];
+    struct stat st{};
+    snprintf(probe, sizeof probe, WEB_ROOT "/apps/%.*s", (int)il, id);
+    if (stat(probe, &st) == 0) return;                                  // a system app keeps its id
+    snprintf(probe, sizeof probe, "%s/%.*s/.package.sig", kStoreAppsDir, (int)il, id);
+    if (stat(probe, &st) != 0) return;                                  // never verified by the Store
+    const char *rest = sl && sl[1] ? sl + 1 : "index.html";
+    snprintf(phys, n, "%s/%.*s/www/%s", kStoreAppsDir, (int)il, id, rest);
+}
+
 esp_err_t h_static(httpd_req_t *req) {
     const bool second = in_offload();   // the worker's run of a request offloaded below: headers already set
     if (!second) sec_headers(req);
@@ -545,6 +569,7 @@ esp_err_t h_static(httpd_req_t *req) {
     // SD fallback (uncached/oversized files, or gz-only miss).
     char phys[640];
     snprintf(phys, sizeof phys, "%s%s", WEB_ROOT, uri[0] && strcmp(uri, "/") ? uri : "/index.html");
+    store_app_path(uri, phys, sizeof phys);
     struct stat st{};
     if (stat(phys, &st) == 0 && S_ISDIR(st.st_mode)) {
         size_t l = strlen(phys);
@@ -1306,11 +1331,94 @@ esp_err_t h_pair(httpd_req_t *req) {
 
 // GET /api/apps — installed-app list. Served straight from the pre-generated apps.json so we don't
 // parse manifests in C; the shell falls back to a built-in mock set if this 404s.
+// The apps the Store installed from the browser are added to that list: one per folder of STORE_APPS_DIR with the
+// signed package and a manifest, unless the list already has the id. Marked "store": the shell opens them sandboxed
+// and grants only the permissions of their signed manifest. Read into PSRAM, the list is a few KB.
+char *read_small(const char *path, size_t max) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return nullptr;
+    char *b = (char *)heap_caps_malloc(max + 1, MALLOC_CAP_SPIRAM);
+    size_t n = b ? fread(b, 1, max, f) : 0;
+    fclose(f);
+    if (!b) return nullptr;
+    if (n >= max) { heap_caps_free(b); return nullptr; }                 // too big to be what we expect
+    b[n] = 0;
+    return b;
+}
+
+bool perm_ok(const char *s) {
+    size_t n = strlen(s);
+    if (n < 1 || n > 32 || !islower((unsigned char)s[0])) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!islower((unsigned char)s[i]) && !isdigit((unsigned char)s[i]) && !strchr("._-", s[i])) return false;
+    return true;
+}
+
 esp_err_t h_apps(httpd_req_t *req) {
     httpd_resp_set_type(req, "application/json");
-    if (stream_file(req, WEB_ROOT "/apps.json", "application/json", false) == ESP_FAIL)
+    DIR *d = opendir(kStoreAppsDir);
+    if (!d) {                                                            // nothing from the Store: the list as is
+        if (stream_file(req, WEB_ROOT "/apps.json", "application/json", false) == ESP_FAIL)
+            return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no apps.json");
+        return ESP_OK;
+    }
+    char *txt = read_small(WEB_ROOT "/apps.json", 256 * 1024);
+    cJSON *root = txt ? cJSON_Parse(txt) : nullptr;
+    if (txt) heap_caps_free(txt);
+    cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "apps") : nullptr;
+    if (!cJSON_IsArray(list)) {
+        closedir(d);
+        cJSON_Delete(root);
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no apps.json");
-    return ESP_OK;
+    }
+    struct dirent *e;
+    while ((e = readdir(d)) != nullptr) {
+        const char *id = e->d_name;
+        if (!store_app_id_ok(id, strlen(id))) continue;                   // also skips .tmp / .old
+        bool taken = false;
+        const cJSON *it;
+        cJSON_ArrayForEach(it, list) {
+            const cJSON *x = cJSON_GetObjectItemCaseSensitive(it, "id");
+            if (cJSON_IsString(x) && !strcmp(x->valuestring, id)) { taken = true; break; }
+        }
+        char p[160];
+        struct stat st{};
+        snprintf(p, sizeof p, WEB_ROOT "/apps/%s", id);
+        if (taken || stat(p, &st) == 0) continue;
+        snprintf(p, sizeof p, "%s/%s/.package.sig", kStoreAppsDir, id);
+        if (stat(p, &st) != 0) continue;
+        snprintf(p, sizeof p, "%s/%s/manifest.json", kStoreAppsDir, id);
+        char *mt = read_small(p, 16 * 1024);
+        cJSON *m = mt ? cJSON_Parse(mt) : nullptr;
+        if (mt) heap_caps_free(mt);
+        if (!m) continue;
+        const cJSON *nm = cJSON_GetObjectItemCaseSensitive(m, "name");
+        const cJSON *ic = cJSON_GetObjectItemCaseSensitive(m, "icon");
+        char route[48];
+        snprintf(route, sizeof route, "/apps/%s/", id);
+        cJSON *a = cJSON_CreateObject();
+        cJSON_AddStringToObject(a, "id", id);
+        cJSON_AddStringToObject(a, "name", cJSON_IsString(nm) && nm->valuestring[0] && strlen(nm->valuestring) < 48 ? nm->valuestring : id);
+        cJSON_AddStringToObject(a, "route", route);
+        cJSON_AddStringToObject(a, "web_route", route);
+        cJSON_AddStringToObject(a, "icon", cJSON_IsString(ic) && strlen(ic->valuestring) < 96 ? ic->valuestring : "");
+        cJSON_AddBoolToObject(a, "enabled", true);
+        cJSON_AddBoolToObject(a, "store", true);
+        cJSON *perms = cJSON_AddArrayToObject(a, "permissions");
+        const cJSON *pl = cJSON_GetObjectItemCaseSensitive(m, "permissions");
+        if (cJSON_IsArray(pl))
+            cJSON_ArrayForEach(it, pl)
+                if (cJSON_IsString(it) && perm_ok(it->valuestring)) cJSON_AddItemToArray(perms, cJSON_CreateString(it->valuestring));
+        cJSON_AddItemToArray(list, a);
+        cJSON_Delete(m);
+    }
+    closedir(d);
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "oom");
+    esp_err_t r = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    cJSON_free(out);
+    return r;
 }
 
 // GET /api/associations — file-type -> app map (optional; shell try/catches a miss).

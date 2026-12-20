@@ -15,6 +15,11 @@
 #define WEB_ROOT "/sdcard/web"
 #define FS_ROOT  "/sdcard"
 
+// Web apps the web OS's Store installs from the browser (capability apps.install; paths.apps in the file API's
+// namespace = this folder under FS_ROOT): served at /apps/<id>/ from <dir>/<id>/www/ when no system app has that
+// id, and listed in /api/apps as store apps. Writable: they are updated and removed through the file API.
+#define STORE_APPS_DIR FS_ROOT "/data/store-apps"
+
 namespace nv_web_util {
 
 // Percent-decode `in` into `out` (also '+' -> space), always NUL-terminated within n.
