@@ -35,7 +35,7 @@ namespace plan = nv_content_plan;
 // (tools/dist.py refuses a firmware whose requirement the store doesn't meet).
 struct Required { const char *id; const char *min; };
 constexpr Required kRequired[] = {
-    {"sys-web", "2026.12.1"},   // web OS from nucleo-webos fa303a2 (webos.lock): core 5, Writer in the Store
+    {"sys-web", "2026.12.2"},   // web OS from nucleo-webos 7c35182 (webos.lock): Store web apps install from the browser (apps.install)
 };
 
 constexpr char kQueue[]      = "/sdcard/nucleos/content/queue";
