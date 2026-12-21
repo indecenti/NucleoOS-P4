@@ -1383,11 +1383,11 @@ esp_err_t h_apps(httpd_req_t *req) {
         }
         char p[160];
         struct stat st{};
-        snprintf(p, sizeof p, WEB_ROOT "/apps/%s", id);
+        snprintf(p, sizeof p, WEB_ROOT "/apps/%.32s", id);
         if (taken || stat(p, &st) == 0) continue;
-        snprintf(p, sizeof p, "%s/%s/.package.sig", kStoreAppsDir, id);
+        snprintf(p, sizeof p, "%s/%.32s/.package.sig", kStoreAppsDir, id);
         if (stat(p, &st) != 0) continue;
-        snprintf(p, sizeof p, "%s/%s/manifest.json", kStoreAppsDir, id);
+        snprintf(p, sizeof p, "%s/%.32s/manifest.json", kStoreAppsDir, id);
         char *mt = read_small(p, 16 * 1024);
         cJSON *m = mt ? cJSON_Parse(mt) : nullptr;
         if (mt) heap_caps_free(mt);
@@ -1395,7 +1395,7 @@ esp_err_t h_apps(httpd_req_t *req) {
         const cJSON *nm = cJSON_GetObjectItemCaseSensitive(m, "name");
         const cJSON *ic = cJSON_GetObjectItemCaseSensitive(m, "icon");
         char route[48];
-        snprintf(route, sizeof route, "/apps/%s/", id);
+        snprintf(route, sizeof route, "/apps/%.32s/", id);
         cJSON *a = cJSON_CreateObject();
         cJSON_AddStringToObject(a, "id", id);
         cJSON_AddStringToObject(a, "name", cJSON_IsString(nm) && nm->valuestring[0] && strlen(nm->valuestring) < 48 ? nm->valuestring : id);
