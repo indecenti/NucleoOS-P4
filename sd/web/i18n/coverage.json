@@ -26,7 +26,7 @@
     "zh": 100
   },
   "surfaces": 42,
-  "totalKeys": 4399,
+  "totalKeys": 4400,
   "namespaces": {
     "agent": 161,
     "anima": 193,
@@ -62,7 +62,7 @@
     "shell": 456,
     "spreadsheet": 303,
     "ssh": 70,
-    "store": 58,
+    "store": 59,
     "system-monitor": 42,
     "tasks": 18,
     "terminal": 32,

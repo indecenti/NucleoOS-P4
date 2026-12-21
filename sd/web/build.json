@@ -163,8 +163,8 @@
   },
   {
    "id": "store",
-   "version": "1.0.3",
-   "version_code": 3
+   "version": "1.0.4",
+   "version_code": 4
   },
   {
    "id": "system-monitor",
@@ -204,11 +204,11 @@
  ],
  "apps_dir": "apps",
  "base": "/",
- "bytes": 32026705,
+ "bytes": 32031827,
  "caps_row": {
-  "since": "1.2.118"
+  "after": "1.2.200"
  },
- "commit": "fa303a2c6f8cc7bf4a40acb2f801832a3a445431",
+ "commit": "7c3518243d31449d17a3c3b706f3e1c2f9dccdb5",
  "edition": "p4",
  "externals": [
   {
@@ -527,7 +527,7 @@
  "format": 1,
  "generator": "nucleo-webos tools/build.py",
  "gz_twins": 672,
- "hash": "895f0062f3ec78338d672402d918c7daeab804b47bb4a617992cec6f204884ab",
+ "hash": "158f261c17133028a866be930c68f34c4b3b628b349648e800705319cbaef40f",
  "left_out": [
   {
    "id": "cast",
@@ -619,8 +619,8 @@
  },
  "profile_sha256": "ee3e3e1fb1ae157f4edc95a60ba8c8140796b80bab0a0abcce3f538d61041e00",
  "shell": {
-  "cache": "nucleo-shell-v166-617309a6c476",
-  "hash": "617309a6c476"
+  "cache": "nucleo-shell-v166-78b40088a28d",
+  "hash": "78b40088a28d"
  },
  "shell_dir": "",
  "uncommitted_files": 0,
