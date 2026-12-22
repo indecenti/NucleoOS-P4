@@ -137,6 +137,18 @@ static void test_rollout() {
     CHECK(in_rollout(99, 100));
     CHECK(in_rollout(9, 10) && !in_rollout(10, 10));
     CHECK(!in_rollout(0, -5) && in_rollout(99, 500));
+
+    // an update that restarts the device but never installs: two tries, then only by hand
+    char rec[48] = "";
+    CHECK(armed_count("", "1.2.203") == 0 && armed_count(nullptr, "1.2.203") == 0 && armed_count("1.2.203 2", "") == 0);
+    armed_next(rec, "1.2.203", rec, sizeof rec);
+    CHECK(!strcmp(rec, "1.2.203 1") && armed_count(rec, "1.2.203") < kMaxArmed);
+    armed_next(rec, "1.2.203", rec, sizeof rec);
+    CHECK(armed_count(rec, "1.2.203") == kMaxArmed);
+    CHECK(armed_count(rec, "1.2.20") == 0 && armed_count(rec, "1.2.204") == 0);   // another version starts from zero
+    armed_next(rec, "1.2.204", rec, sizeof rec);
+    CHECK(!strcmp(rec, "1.2.204 1"));
+    CHECK(armed_count("1.2.203 -4", "1.2.203") == 0 && armed_count("1.2.203 x", "1.2.203") == 0);
 }
 
 static void test_versions() {

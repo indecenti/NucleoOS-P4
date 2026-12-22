@@ -293,6 +293,19 @@ bool is_bad_version(const char *v) {
     return bad[0] && strcmp(bad, v) == 0;
 }
 
+// Hands-free updates of `v` armed so far without this system ever being replaced (nv_fwup_policy.h).
+bool armed_in_vain(const char *v) {
+    char rec[48];
+    nv_config_get_str("ota_armed", "", rec, sizeof rec);
+    return pol::armed_count(rec, v) >= pol::kMaxArmed;
+}
+void note_armed(const char *v) {
+    char rec[48], next[48];
+    nv_config_get_str("ota_armed", "", rec, sizeof rec);
+    pol::armed_next(rec, v, next, sizeof next);
+    nv_config_set_str("ota_armed", next);
+}
+
 int my_bucket(const char *version) {
     uint8_t mac[6] = {};
     esp_efuse_mac_get_default(mac);
@@ -655,6 +668,10 @@ void boot_auto_task(void *arg) {
             remember_offer(o);
             NV_LOGW(TAG, "auto-OTA: v%s was rolled back before, not reinstalled automatically", o.version);
             set_state(NV_OTA_AVAILABLE, "A previous install of this version failed; install it manually to retry");
+        } else if (armed_in_vain(o.version)) {
+            remember_offer(o);
+            NV_LOGW(TAG, "auto-OTA: v%s was prepared %d times and never installed, left to a manual install", o.version, pol::kMaxArmed);
+            set_state(NV_OTA_AVAILABLE, "A previous install of this version failed; install it manually to retry");
         } else if (!o.in_rollout) {
             NV_LOGI(TAG, "auto-OTA: v%s is rolling out to %d%% of devices, not this one yet", o.version, o.rollout);
         } else {
@@ -668,6 +685,7 @@ void boot_auto_task(void *arg) {
             NV_LOGI(TAG, "auto-OTA: installing v%s", o.version);
             if (perform_update(o.url, o.m, true, &why) == ESP_OK) {
                 set_progress(100);
+                note_armed(o.version);
                 set_state(NV_OTA_SUCCESS, "Update prepared - restarting to install");
                 vTaskDelay(pdMS_TO_TICKS(1500));
                 esp_restart();

@@ -72,6 +72,14 @@ AbortAction on_aborted(Reset r, int retries_done);
 int rollout_bucket(const uint8_t mac[6], const char *version);
 bool in_rollout(int bucket, int rollout_pct);   // rollout_pct outside 0..100 is clamped
 
+// ------------------------------------------------------------------ updates that never install
+// A hands-free update restarts the device. When recovery cannot install it and cannot say so either (a card
+// it does not read), the old system starts again and would download and restart for ever. `rec` is the record
+// kept across restarts, "<version> <times armed>"; after kMaxArmed the version is left to a manual install.
+constexpr int kMaxArmed = 2;
+int  armed_count(const char *rec, const char *version);                      // 0 when rec is about another version
+void armed_next(const char *rec, const char *version, char *out, size_t n);  // the record after arming it once more
+
 // ------------------------------------------------------------------ versions
 // "A.B.C" strictly newer than cur (missing parts count as 0).
 bool version_newer(const char *cand, const char *cur);

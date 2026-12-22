@@ -1,7 +1,10 @@
 # NucleoOS Recovery - the ota_1 app of flash layout v2 (partitions.csv, docs/OTA.md).
 # Built as a sub-project of the firmware (top-level CMakeLists.txt) and flashed to `recovery`.
 cmake_minimum_required(VERSION 3.16)
+# components/fatfs is the firmware's own FATFS, built with exFAT: with IDF's (FAT12/16/32 only) recovery could
+# not mount an exFAT card NucleoOS runs from, so it never saw the update waiting there.
 set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components/nv_fwup"
+                         "${CMAKE_CURRENT_LIST_DIR}/../components/fatfs"
                          "${CMAKE_CURRENT_LIST_DIR}/../components/nv_panel")
 set(COMPONENTS main)   # only what main pulls in: keeps the image small
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
@@ -10,7 +13,7 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 if(SDKCONFIG_DEFAULTS MATCHES "sdkconfig[.]defaults[.]rev3")
     idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_CURRENT_LIST_DIR}/dependencies.rev3.lock")
 endif()
-project(nucleo-recovery VERSION 2.0.2)
+project(nucleo-recovery VERSION 2.0.3)
 
 # sdkconfig drift guard: IDF applies sdkconfig.defaults* only to options an existing sdkconfig lacks,
 # so a stale hand-edited sdkconfig silently overrides the committed defaults (it once built with NVS

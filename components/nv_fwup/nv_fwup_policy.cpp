@@ -54,6 +54,19 @@ bool in_rollout(int bucket, int rollout_pct) {
     return bucket < rollout_pct;
 }
 
+int armed_count(const char *rec, const char *version) {
+    if (!rec || !version || !version[0]) return 0;
+    const size_t n = strlen(version);
+    if (strncmp(rec, version, n) || rec[n] != ' ') return 0;
+    int c = 0;
+    if (sscanf(rec + n + 1, "%d", &c) != 1 || c < 0) return 0;
+    return c > 1000 ? 1000 : c;
+}
+
+void armed_next(const char *rec, const char *version, char *out, size_t n) {
+    snprintf(out, n, "%s %d", version ? version : "", armed_count(rec, version) + 1);
+}
+
 bool version_newer(const char *cand, const char *cur) {
     int a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
     if (cand) sscanf(cand, "%d.%d.%d", &a[0], &a[1], &a[2]);

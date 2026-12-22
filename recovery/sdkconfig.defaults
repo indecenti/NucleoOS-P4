@@ -25,6 +25,8 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 CONFIG_FATFS_LFN_HEAP=y
+# components/fatfs (exFAT on) only compiles with volume labels, as in the firmware.
+CONFIG_FATFS_USE_LABEL=y
 # No radio, no network: keep it lean.
 CONFIG_ESP_WIFI_ENABLED=n
 

@@ -135,6 +135,11 @@ trust (`keygen` / `keygen-backup` refuse to overwrite).
 
 ## Requirements and messages
 
+- FAT32 or exFAT card. Recovery reads exFAT from 2.0.3 (system 1.2.203); a board with an older recovery and an
+  exFAT card (most cards of 64 GB and more, as sold) downloads updates but never installs them: update it once
+  from the web flasher, or reformat the card as FAT32.
+- A hands-free update that was prepared twice and never installed is left to a manual install (`ota_armed`),
+  so a card recovery cannot read never makes the device restart for ever.
 - A microSD card with about 20 MB free (the new image, the card rollback copy, slack). Without a card,
   Settings → Update says so and nothing is downloaded; the system keeps working.
 - Settings → Update shows the probation / confirmed state, the safety copy, the recovery version, the
