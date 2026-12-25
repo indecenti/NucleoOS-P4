@@ -25,8 +25,11 @@ Quello che si può far fare alla scheda (disegno dei punti, decodifica, scalatur
   lettura** e parla con la scheda sulla stessa porta USB.
 - Una porta COM ha un solo proprietario: quando parte un tavolo **VPX**, gli hook di Popper dicono al ponte
   di cedere la porta a dmdext; a fine partita il ponte la riprende e la scheda torna al menu. Pinball FX2,
-  MAME, giochi PC e i giochi Godot (HAKKEN, Downwell, Upwhell) non usano dmdext: il ponte tiene la porta e
+  MAME, giochi PC e i giochi Godot Downwell e Upwhell non usano dmdext: il ponte tiene la porta e
   la scheda mostra la **vetrina** del gioco (i suoi materiali orizzontali) con i comandi rapidi.
+- I giochi che **disegnano da soli il DMD** (Pinball M; i tavoli HAKKEN, OVERWOUND, ABYSS): il ponte
+  tiene la porta e copia quel DMD dallo schermo del PC alla scheda, via cavo. Dove si trova glielo dice lo script
+  di avvio di Popper (`dmdrect`, `dmdwait`, `dmdwin`, `dmdfit`: `docs/DMD_POPPER.md`).
 - **Vetrina**: quando qualcuno usa il joystick in Popper, il ponte (che legge la selezione una volta al
   secondo dalla Web Remote) manda il tavolo alla scheda, che ne mostra backglass, DMD e topper. Volantini e
   istruzioni di Popper sono pagine verticali salvate di lato: la scheda mostra le istruzioni solo dal pulsante

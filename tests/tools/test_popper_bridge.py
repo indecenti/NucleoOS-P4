@@ -4,6 +4,8 @@
     put back as it came, never over a table's own choice, nothing for a table without a .directb2s
   * the layouts the bridge makes by itself match dmd_s2_layout (dmd_core.c)
   * a 'D' picture (the board's DMD drawn by the bridge) goes once more after a quiet second
+  * a game that draws its DMD itself (Popper's hook with dmdrect / dmdwin): the hook's values reach the copy, the
+    port stays with the bridge, a wrong value never does harm, and with nothing given a start is as it always was
 
   python -m unittest discover -s tests/tools -v
 """
@@ -11,10 +13,14 @@ import importlib.util
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import urllib.parse
+import urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BRIDGE = os.path.join(ROOT, "tools", "popper_bridge")
@@ -157,6 +163,187 @@ class DAgain(unittest.TestCase):
         link.d_tick()
         link.d_tick()
         self.assertEqual(sent, [("D", b"one"), ("D", b"one")])
+
+
+class FakeGames:
+    """Popper's side of a game's start: table 801 is a PC game (EMUID 8), 772 a VPX table (EMUID 1)."""
+    web_port = 1
+
+    def id_for_file(self, n):
+        return {"C:/g/HAKKEN.hakken": 801, "C:/t/T2.vpx": 772}.get(n)
+
+    def table(self, gid):
+        return {"name": "table %d" % gid}
+
+    def emu_of(self, gid):
+        return 1 if gid == 772 else 8
+
+    def showcase(self, gid):
+        return []
+
+
+class GameDmd(unittest.TestCase):
+    """The DMD a game draws itself, copied off the screen (Popper's hook: dmdrect, dmdwin, dmdfit, dmdsize)."""
+
+    def start(self, names, **kw):
+        link = nb.Link.__new__(nb.Link)
+        link.popper, link.game, link.game_token, link.show_id = FakeGames(), None, None, 0
+        link.board_fulldmd, link.want_open, link.sp, link.closed = False, True, object(), False
+        link.vdmd_wanted = lambda gid: False
+        link.watch_game = lambda token: None
+        link.send_json = lambda t, o: True
+        link.image = lambda q: None
+        link.close = lambda: setattr(link, "closed", True)
+        seen, done = [], threading.Event()
+
+        def rect_view(lk, rect, alive, stretch, win, size, wait):
+            seen.append((rect, stretch, win, size, alive(), wait))
+            done.set()
+        old, nb.rect_view = nb.rect_view, rect_view
+        try:
+            link.game_start(names, **kw)
+            if kw.get("rect") or kw.get("win"):
+                self.assertTrue(done.wait(5), "the copy never started")
+        finally:
+            nb.rect_view = old
+        return link, seen
+
+    def test_rect_keeps_the_port(self):
+        link, seen = self.start(["C:/g/HAKKEN.hakken"], rect=[1378, 673, 1257, 339], stretch=True, wait="HAKKEN - Dmd")
+        self.assertEqual(seen, [([1378, 673, 1257, 339], True, None, (256, 64), True, "HAKKEN - Dmd")])
+        self.assertFalse(link.closed)
+        self.assertTrue(link.want_open)
+        self.assertEqual((link.game["id"], link.game["dmd"]), (801, False))
+
+    def test_rect_wins_over_a_dmdext_emulator(self):
+        link, seen = self.start(["C:/t/T2.vpx"], rect=[0, 0, 10, 10])
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(link.closed, "the port given away while the copy needs it")
+
+    def test_window_by_title(self):
+        _, seen = self.start(["C:/g/HAKKEN.hakken"], win="Dotmatrix", stretch=True)
+        self.assertEqual(seen[0][1:4], (True, "Dotmatrix", (256, 64)))
+
+    def test_without_it_as_before(self):
+        link, seen = self.start(["C:/g/HAKKEN.hakken"])
+        self.assertEqual((seen, link.closed), ([], False))
+        link, seen = self.start(["C:/t/T2.vpx"])   # a VPX table: dmdext takes the port
+        self.assertEqual((seen, link.closed, link.want_open), ([], True, False))
+        link, seen = self.start(["C:/g/HAKKEN.hakken"], dmd=True)   # a game that speaks ZeDMD itself (GRAVEFLIP)
+        self.assertEqual((seen, link.closed), ([], True))
+
+    def test_values(self):
+        self.assertEqual(nb.parse_rect("1378,673,1257,339"), [1378, 673, 1257, 339])
+        self.assertEqual(nb.parse_rect("-1280, 0, 1280.4, 339"), [-1280, 0, 1280, 339])
+        for bad in ("", "1,2,3", "1,2,0,4", "1,2,3,-4", "a,b,c,d", None):
+            self.assertIsNone(nb.parse_rect(bad), bad)
+        self.assertEqual(nb.parse_size("256x64"), (256, 64))
+        for bad in ("", "512x215", "x", "12", None):
+            self.assertEqual(nb.parse_size(bad), (nb.SCORE_W, nb.SCORE_H), bad)
+
+    def test_the_hook(self):
+        """The whole way in, as curl sends it: the second screen first, then the start with every value."""
+        calls, done = [], threading.Event()
+
+        class L:
+            sp, game = None, None
+
+            def s2_on_start(self, names):
+                calls.append(("s2", names))
+
+            def game_start(self, *a):
+                calls.append(("start", a))
+                done.set()
+
+            def game_end(self):
+                pass
+        with socket.socket() as s:   # a port of our own: the real bridge may be running on this PC
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        old, nb.HOOK_PORT = nb.HOOK_PORT, port
+        try:
+            nb.hook_server(L())
+            q = urllib.parse.urlencode({"name": "C:/g/HAKKEN.hakken", "dmdrect": "1378,673,1257,339", "dmdfit": "stretch",
+                                        "dmdwait": "HAKKEN - Dmd"})
+            with urllib.request.urlopen("http://127.0.0.1:%d/game/start?%s" % (port, q), timeout=5) as r:
+                self.assertEqual(json.load(r)["bridge"], nb.VERSION)
+        finally:
+            nb.HOOK_PORT = old
+        self.assertTrue(done.wait(5))
+        self.assertEqual(calls, [("s2", ["C:/g/HAKKEN.hakken"]), ("start", (["C:/g/HAKKEN.hakken"], False,
+                                 [1378, 673, 1257, 339], True, None, (256, 64), "HAKKEN - Dmd"))])
+
+    def test_waits_for_the_window(self):
+        """Nothing is copied before the game's DMD window is there and drawn, nor after it has gone."""
+        shown, blank, sent, made = [None], [True], [], []
+
+        class Copy:   # the screen: the copy is counted, no GDI
+            u = scr = None
+
+            def __init__(self):
+                made.append(1)
+                self.ct, self.g = self, self
+
+            def surface(self, w, h):
+                self.n = w * h * 4
+                return 0, 0
+
+            def string_at(self, bits, n):
+                return bytes(n) if blank[0] else bytes([len(sent) % 250, 9, 9, 9]) + bytes(n - 4)   # a new one each time
+
+            class PatBlt:
+                argtypes = None
+
+                def __new__(cls, *a):
+                    return None
+
+            def StretchBlt(self, *a):
+                pass
+
+            def close(self):
+                pass
+        link = nb.Link.__new__(nb.Link)
+        link.d_last, link.d_again = None, 0.0
+        link.send = lambda t, p, wait=True: sent.append(t) or True
+        old = nb.window_shown, nb.ScreenCopy, nb.cache_dir
+        nb.window_shown, nb.ScreenCopy = lambda title: shown[0], Copy
+        tmp = tempfile.mkdtemp()
+        nb.cache_dir = lambda: tmp
+        on = [True]
+        th = threading.Thread(target=nb.rect_view, args=(link, [0, 0, 64, 16], lambda: on[0], True), kwargs={"wait": "X"})
+        try:
+            th.start()
+            time.sleep(4)
+            self.assertEqual((made, sent), ([], []), "copied while the game was loading")
+            shown[0] = 1
+            time.sleep(1.2)
+            self.assertEqual((made, sent), ([1], []), "the window's first, empty picture was sent")
+            blank[0] = False
+            time.sleep(1.5)
+            self.assertGreater(len(sent), 2, "the window is there and nothing was sent")
+            shown[0] = None
+            th.join(3)
+            self.assertFalse(th.is_alive(), "still copying with the window gone")
+        finally:
+            on[0] = False
+            th.join(5)
+            nb.window_shown, nb.ScreenCopy, nb.cache_dir = old
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_boxes(self):
+        w, h = 64, 32
+        a = bytearray(w * h * 4)
+        self.assertIsNone(nb.lit_box(bytes(a), w, h))
+        for y in range(8, 20):
+            for x in range(16, 40):
+                a[(y * w + x) * 4] = 200
+        x, y, bw, bh = nb.lit_box(bytes(a), w, h)
+        self.assertTrue(x <= 16 and y <= 8 and x + bw >= 40 and y + bh >= 20, (x, y, bw, bh))
+        self.assertIsNone(nb.changed_box(bytes(a), bytes(a), w, h))
+        b2 = bytearray(a)
+        b2[(12 * w + 20) * 4] = 0
+        x, y, bw, bh = nb.changed_box(bytes(a), bytes(b2), w, h)
+        self.assertTrue(x <= 20 < x + bw and y <= 12 < y + bh, (x, y, bw, bh))
 
 
 if __name__ == "__main__":

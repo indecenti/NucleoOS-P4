@@ -12,7 +12,12 @@ convertite una sola volta e tenute in cache, tutto il lavoro grafico lo fa la sc
   Il ponte legge la selezione dalla Web Remote di Popper una volta al secondo, solo a tavoli chiusi.
 - **Tavoli VPX**: il ponte cede la porta a dmdext e la scheda fa da DMD (ZeDMD), anche con il backglass
   sopra (modalità Backglass + DMD).
-- **Pinball FX2, MAME, giochi PC e Godot**: non hanno un DMD per dmdext; il ponte tiene la porta e la scheda
+- **Giochi che disegnano da soli il loro DMD** (Pinball M; i tavoli HAKKEN, OVERWOUND, ABYSS): il
+  ponte tiene la porta e copia quel DMD dallo schermo alla scheda, via cavo. Lo script di avvio di Popper gli dice
+  dov'è, nella riga di `/game/start`: `dmdrect=x,y,w,h` (i soli punti, senza cornice) con
+  `dmdwait=titolo della finestra DMD` (prima che compaia resta la vetrina), oppure `dmdwin=titolo` (finestra anche
+  coperta), e `dmdfit=stretch` per riempire. Dettagli in `docs/DMD_POPPER.md`.
+- **Pinball FX2, MAME, giochi PC, Downwell e Upwhell**: non hanno un DMD per dmdext; il ponte tiene la porta e la scheda
   mostra la vetrina del gioco in corso, con i comandi rapidi via cavo.
 - **In partita**: un tocco sulla scheda apre i comandi rapidi (indietro, tavoli, esci dal gioco,
   impostazioni). Per i tavoli VPX passano dal Wi-Fi direttamente alla Web Remote di Popper.

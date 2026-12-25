@@ -29,7 +29,25 @@ showcase, quitting a game from the board, the port handed over and back at every
 |---|---|---|
 | No table | the bridge | the menu, or the showcase when the player moves in Popper |
 | A VPX table (DMD through dmdext, `DMD_EMUS = {1}` in the bridge) | dmdext | the DMD (or "in game" for a table without DMD frames, e.g. 1980 alphanumerics) |
-| Pinball FX2, MAME, PC games, the Godot games (HAKKEN, Downwell, Upwhell) | the bridge keeps it | the game's showcase (its horizontal pictures) + quick actions over the cable |
+| A game that draws its DMD itself, in a window of its own or on the second screen (Pinball M; the PinballHardcore tables: HAKKEN, OVERWOUND, ABYSS) | the bridge keeps it | the game's DMD, copied off the PC's screen over the cable (below) + quick actions |
+| A game that speaks ZeDMD by itself (GRAVEFLIP: the hook adds `dmd=1`) | the game | the DMD |
+| Pinball FX2, MAME, PC games, the other Godot games (Downwell, Upwhell) | the bridge keeps it | the game's showcase (its horizontal pictures) + quick actions over the cable |
+
+**A DMD copied off the screen** (`rect_view` in the bridge, since 1.3 in this repository; written on the cabinet
+on 2026-11-03). Popper's launch script says where it is, on the same `/game/start` line, one
+`--data-urlencode "key=value"` each:
+
+| Key | Meaning |
+|---|---|
+| `dmdrect` | `x,y,w,h` on the desktop: the dots only, no frame. For an exact picture w and h cover whole dots |
+| `dmdwait` | with `dmdrect`: the title of the game's DMD window. The copy starts when that window is on the screen and something is drawn in it, and stops when it goes; until then the showcase (a table takes ~20 s to load, and Popper's own pictures are in that place) |
+| `dmdwin` | instead of `dmdrect`: the title of the game's DMD window, read with PrintWindow even when it is covered; the panel in it is found by itself |
+| `dmdfit` | `stretch` fills the board's picture; else the shape is kept, with black bars |
+| `dmdsize` | `WxH`, only a size the board draws: 256x64 |
+
+12 pictures a second at most, sent only when they change, the last one once more after a quiet second. On the
+cabinet: HAKKEN's emulator has `dmdrect=1378,673,1257,339`, `dmdfit=stretch`, `dmdwait=[GAMENAME] - Dmd`; Pinball
+M has `dmdwin=Dotmatrix`, `dmdfit=stretch`. If the DMD window moves or changes size, measure `dmdrect` again.
 
 While dmdext has the port the board sends nothing on it (`nv_dmd_bridge_send` refuses as soon as ZeDMD frames
 arrive, until the ZeDMD goodbye, 10 s of silence or the bridge talking again): a request written there

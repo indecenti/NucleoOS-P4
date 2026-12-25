@@ -49,7 +49,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-VERSION = "1.2"
+VERSION = "1.3"
 MAGIC = b"NVDM"
 HOOK_PORT = 58090
 BOARD_VID_PID = (0x303A, 0x1001)          # Espressif USB-Serial-JTAG: the board's programming port
@@ -1673,6 +1673,225 @@ def score_view(link, table, alive):
         sc.close()
 
 
+RECT_FPS = 12   # a game's own DMD copied to the board: smooth enough for its animations, light on the CPU
+
+
+def parse_rect(s):
+    """A hook's dmdrect, "x,y,w,h" on the desktop, as ints; None when absent or not four positive sizes."""
+    try:
+        r = [int(round(float(v))) for v in s.split(",")]
+    except (AttributeError, ValueError):
+        return None
+    return r if len(r) == 4 and r[2] > 0 and r[3] > 0 else None
+
+
+BOARD_DMD_SIZES = {(SCORE_W, SCORE_H)}   # what the board draws as a 'D' (tried 03/11/2026: 512x215 shows nothing)
+
+
+def parse_size(s):
+    """A hook's dmdsize, "WxH" (the DMD picture sent to the board): only a size the board draws, else
+    SCORE_W x SCORE_H (a wrong size in a launch script must not leave the board without its DMD)."""
+    try:
+        w, h = (int(v) for v in s.lower().split("x"))
+    except (AttributeError, ValueError):
+        return SCORE_W, SCORE_H
+    return (w, h) if (w, h) in BOARD_DMD_SIZES else (SCORE_W, SCORE_H)
+
+
+def lit_box(data, w, h, step=4, level=24):
+    """The box around everything not black in a BGRA picture (bytes), looked at every step pixels: the game's
+    DMD panel inside its window (the window is wider; the rest is black). None when it is all black."""
+    x0, y0, x1, y1 = w, h, -1, -1
+    for y in range(0, h, step):
+        row = y * w * 4
+        for x in range(0, w, step):
+            i = row + x * 4
+            if data[i] > level or data[i + 1] > level or data[i + 2] > level:
+                if x < x0:
+                    x0 = x
+                if x > x1:
+                    x1 = x
+                if y < y0:
+                    y0 = y
+                if y > y1:
+                    y1 = y
+    if x1 < 0:
+        return None
+    x0, y0 = max(0, x0 - step), max(0, y0 - step)
+    return x0, y0, min(w, x1 + step) - x0, min(h, y1 + step) - y0
+
+
+def changed_box(a, b, w, h, step=4, level=40):
+    """The box around what differs between two BGRA pictures of w x h (bytes), looked at every step pixels;
+    None when nothing changed."""
+    x0, y0, x1, y1 = w, h, -1, -1
+    for y in range(0, h, step):
+        row = y * w * 4
+        for x in range(0, w, step):
+            i = row + x * 4
+            if abs(a[i] - b[i]) + abs(a[i + 1] - b[i + 1]) + abs(a[i + 2] - b[i + 2]) > level:
+                if x < x0:
+                    x0 = x
+                if x > x1:
+                    x1 = x
+                if y < y0:
+                    y0 = y
+                if y > y1:
+                    y1 = y
+    return None if x1 < 0 else (x0, y0, x1 - x0 + step, y1 - y0 + step)
+
+
+def _union(a, b):
+    if not a:
+        return b
+    if not b:
+        return a
+    x0, y0 = min(a[0], b[0]), min(a[1], b[1])
+    return x0, y0, max(a[0] + a[2], b[0] + b[2]) - x0, max(a[1] + a[3], b[1] + b[3]) - y0
+
+
+def window_shown(title):
+    """The handle of the window with this title when it is on the screen, else None."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.WinDLL("user32")
+    u.FindWindowW.restype, u.FindWindowW.argtypes = wintypes.HWND, [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    u.IsWindowVisible.argtypes = [wintypes.HWND]
+    h = u.FindWindowW(None, title)
+    return h if h and u.IsWindowVisible(h) else None
+
+
+def rect_view(link, rect, alive, stretch=False, win=None, size=(SCORE_W, SCORE_H), wait=None):
+    """While a game that draws its DMD itself is played (Pinball M, Zaccaria): that DMD to the board ('D',
+    size), RECT_FPS a second, sent only when it changed. The source is the game's DMD window, found by its
+    title (win) and read with PrintWindow, wherever it is and even covered (hidden under the backglass): the
+    panel in it is found by itself (lit_box, the union over the first seconds: the LCD with its frame, nothing
+    cut); or else a fixed part of the screen (rect), from when the window titled wait is there (a game takes
+    20 s to load, with Popper's own pictures in that place: the board keeps the game's showcase) and has drawn
+    something in it, until it goes.
+    The copy is one GDI StretchBlt (HALFTONE: averaged dots,
+    readable letters), no Python per pixel; the aspect is kept (black bars) unless stretch."""
+    from PIL import Image
+    import ctypes
+    from ctypes import wintypes
+    W, H = size
+    time.sleep(3)   # the board shows the game's start first
+    if wait:
+        while alive() and not window_shown(wait):
+            time.sleep(0.5)
+        if not alive():
+            return
+    checked = time.time()
+    sc = ScreenCopy()
+    u = sc.u
+    try:
+        src, sx, sy, hwnd, ww, wh, wbits = sc.scr, 0, 0, None, 0, 0, None
+        if win:
+            u.FindWindowW.restype, u.FindWindowW.argtypes = wintypes.HWND, [wintypes.LPCWSTR, wintypes.LPCWSTR]
+            u.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+            u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            while alive() and not hwnd:   # the game makes its windows while loading
+                hwnd = u.FindWindowW(None, win)
+                time.sleep(1)
+            if not hwnd:
+                return
+            r = wintypes.RECT()
+            u.GetClientRect(hwnd, ctypes.byref(r))
+            ww, wh = r.right, r.bottom
+            src, wbits = sc.surface(ww, wh)
+            box = None   # its panel: found in the loop (seen, lit_box) and kept up to date
+        else:
+            box = tuple(rect)
+        from PIL import ImageEnhance, ImageFilter
+        CW, CH = W * 2, H * 2   # GDI scales to twice the board's size (averaging only 2-3 pixels a dot), Pillow
+        comp, bits = sc.surface(CW, CH)   # does the last halving (LANCZOS: sharper than HALFTONE's box average)
+        head = json.dumps({"w": W, "h": H, "fmt": "rgb565z"}).encode()
+        last, sent, sunk, looked, seen, used, prev, moving, saved = None, 0, 0.0, 0.0, [], None, None, None, 0.0
+        if hwnd:
+            u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                       ctypes.c_int, wintypes.UINT]
+        while alive():
+            t = time.time()
+            if wait and t - checked > 0.5:
+                checked = t
+                if not window_shown(wait):
+                    break   # the game closed it: what is under it is not a DMD
+            if hwnd:
+                if t - sunk > 3:   # the DMD window behind every other one (the backglass covers it): the game
+                    sunk = t       # may raise it again; no move, no size, no activation (the game keeps the keys)
+                    u.SetWindowPos(hwnd, wintypes.HWND(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+                if not u.PrintWindow(hwnd, src, 3):   # PW_CLIENTONLY | PW_RENDERFULLCONTENT: also when covered
+                    break   # the window is gone: the game is closing
+                if t - looked > 2:   # the panel: what was lit over the last 12 s (a loading picture as wide as
+                    looked = t       # the window drops out of it soon; the panel's frame is always lit)
+                    shot = sc.ct.string_at(wbits, ww * wh * 4)
+                    b = lit_box(shot, ww, wh)
+                    if b:
+                        seen.append((t, b))
+                    seen = [(ts, sb) for ts, sb in seen if t - ts < 12]
+                    panel = None
+                    for _, sb in seen:
+                        panel = _union(panel, sb)
+                    # inside it, what changes: texts, scores, animations; the frame around them never does. Only
+                    # ever grown (a text in a new place joins it), kept inside the panel, a margin around it.
+                    if prev is not None and panel:
+                        c = changed_box(prev, shot, ww, wh)
+                        if c and c[2] * c[3] < 0.95 * panel[2] * panel[3]:   # a whole new picture: not a text
+                            moving = _union(moving, c)
+                    prev = shot
+                    box = panel
+                    if moving and panel:
+                        m = 8
+                        x0, y0 = max(panel[0], moving[0] - m), max(panel[1], moving[1] - m)
+                        x1 = min(panel[0] + panel[2], moving[0] + moving[2] + m)
+                        y1 = min(panel[1] + panel[3], moving[1] + moving[3] + m)
+                        if (x1 - x0) * (y1 - y0) >= 0.3 * panel[2] * panel[3]:   # too little yet: the whole panel
+                            box = (x0, y0, x1 - x0, y1 - y0)
+                if not box:
+                    time.sleep(0.5)
+                    continue
+            if box != used:   # where the panel goes on the board's DMD
+                used = box
+                sx, sy, w, h = box
+                if stretch:
+                    dx, dy, dw, dh = 0, 0, CW, CH
+                else:
+                    k = min(CW / w, CH / h)
+                    dw, dh = max(1, round(w * k)), max(1, round(h * k))
+                    dx, dy = (CW - dw) // 2, (CH - dh) // 2
+                sc.g.PatBlt.argtypes = [wintypes.HDC] + [ctypes.c_int] * 4 + [wintypes.DWORD]
+                sc.g.PatBlt(comp, 0, 0, CW, CH, 0x00000042)   # BLACKNESS: no leftovers of a wider panel
+                log("game DMD from %s: %d,%d %dx%d -> %dx%d in %dx%d on the board"
+                    % ("window %r" % win if win else "the screen", sx, sy, w, h, dw, dh, W, H))
+            sc.g.StretchBlt(comp, dx, dy, dw, dh, src, sx, sy, w, h, 0x00CC0020)
+            data = sc.ct.string_at(bits, CW * CH * 4)
+            if wait and not sent and data == data[:4] * (CW * CH):
+                time.sleep(0.2)   # one colour: the game's window is open and nothing is drawn in it yet
+                continue
+            if data != last:
+                last = data
+                img = Image.frombuffer("RGBA", (CW, CH), data, "raw", "BGRA", 0, 1).convert("RGB")
+                img = img.resize((W, H), Image.LANCZOS)
+                # an LCD art shrunk to few dots looks washed out: a little more colour and contrast, crisper edges
+                img = ImageEnhance.Contrast(ImageEnhance.Color(img).enhance(1.3)).enhance(1.12)
+                img = img.filter(ImageFilter.UnsharpMask(radius=1, percent=70, threshold=2))
+                px = zlib.compress(rgb565(img, W, H, (0, 0, 0)), 1)
+                if link.send_d(struct.pack("<H", len(head)) + head + px):   # and once more when it then stays still
+                    sent += 1
+                if t - saved > 10:   # the last picture sent, as it left (to check it on the PC): cache\dmd_last.png
+                    saved = t
+                    try:
+                        img.save(os.path.join(cache_dir(), "dmd_last.png"))
+                    except OSError:
+                        pass
+            else:
+                link.d_tick()
+            time.sleep(max(0.01, 1.0 / RECT_FPS - (time.time() - t)))
+        log("game DMD: %d pictures sent" % sent)
+    finally:
+        sc.close()
+
+
 def fp_scores_live(link, table, alive):
     """A Future Pinball table played with its backbox off: its scores read from FP's memory and drawn on the
     backglass picture and on the board (fp_live, next to this file)."""
@@ -2800,9 +3019,14 @@ class Link:
             % (gone, len(entries), self.CACHE_DAYS, freed >> 20))
 
     # ---- Popper's launch / close scripts
-    def game_start(self, names, dmd=False):
+    def game_start(self, names, dmd=False, rect=None, stretch=False, win=None, size=(SCORE_W, SCORE_H),
+                   wait=None):
         """names: the readings of the hook's name (hook_query; one string is taken too): the first one that names
-        a table in Popper, else the first that is a file here, else the first."""
+        a table in Popper, else the first that is a file here, else the first. win (the hook's dmdwin: the title
+        of the game's DMD window) or rect (dmdrect: a part of the screen): the game draws its DMD itself, the
+        bridge keeps the port and copies it to the board (rect_view), size big (dmdsize); a rect only while the
+        window titled wait (dmdwait) is there."""
+        rect = rect or (win and [0, 0, 1, 1])
         names = [names] if isinstance(names, str) else [n for n in names if n] or [""]
         gid, name = None, None
         for n in names:
@@ -2818,7 +3042,8 @@ class Link:
             name = next((n for n in names if os.path.isfile(n)), names[0])
         if gid is None:
             log("game start: no table in Popper for", " / ".join(repr(n) for n in names))
-        self.begin_game(gid, os.path.splitext(os.path.basename(name))[0], name, force_dmd=dmd)
+        self.begin_game(gid, os.path.splitext(os.path.basename(name))[0], name, force_dmd=dmd and not rect,
+                        rect=rect, stretch=stretch, win=win, size=size, wait=wait)
 
     def adopt_running_game(self):
         """At start only: a table already running (the bridge restarted mid-game, or started after it).
@@ -2875,7 +3100,8 @@ class Link:
             log("the emulator exited without Popper's end hook: game over")
             self.game_end(crash=True)
 
-    def begin_game(self, gid, shown, name, dmd_default=True, force_dmd=False):
+    def begin_game(self, gid, shown, name, dmd_default=True, force_dmd=False, rect=None, stretch=False, win=None,
+                   size=(SCORE_W, SCORE_H), wait=None):
         if gid is not None:
             try:
                 t = self.popper.table(gid)
@@ -2888,7 +3114,7 @@ class Link:
             dmd = dmd_default
         if name.lower().endswith(".fpt"):
             dmd = False   # Future Pinball (known by its file even when Popper does not list the table): no DmdDevice
-        dmd = dmd or force_dmd
+        dmd = (dmd or force_dmd) and not rect   # a DMD copied off the screen: the port stays with us
         fp = None
         if not dmd and name.lower().endswith(".fpt") and os.path.isfile(name):
             try:
@@ -2917,6 +3143,9 @@ class Link:
                 else:   # no DMD of its own: its score displays as the board's DMD
                     threading.Thread(target=score_view, args=(self, name, lambda: self.game_token is token),
                                      daemon=True).start()
+        if rect:
+            threading.Thread(target=rect_view, args=(self, rect, lambda: self.game_token is token, stretch, win, size, wait),
+                             daemon=True).start()
         threading.Thread(target=self.watch_game, args=(token,), daemon=True).start()
         if gid is not None and self.vdmd_wanted(gid):   # a DMD over the backglass: in front of B2S
             threading.Thread(target=raise_vdmd, args=(lambda: self.game_token is token,), daemon=True).start()
@@ -3049,7 +3278,12 @@ def hook_server(link):
                     link.s2_on_start(qs.get("name", [""]))
                 except Exception as e:   # noqa: BLE001
                     log("second screen at the start:", e)
-                threading.Thread(target=link.game_start, args=(qs.get("name", [""]), qs.get("dmd", [""])[0] == "1"),
+                threading.Thread(target=link.game_start, args=(qs.get("name", [""]), qs.get("dmd", [""])[0] == "1",
+                                                                parse_rect(qs.get("dmdrect", [""])[0]),
+                                                                qs.get("dmdfit", [""])[0] == "stretch",
+                                                                qs.get("dmdwin", [""])[0] or None,
+                                                                parse_size(qs.get("dmdsize", [""])[0]),
+                                                                qs.get("dmdwait", [""])[0] or None),
                                  daemon=True).start()
             elif u.path == "/game/end":
                 threading.Thread(target=link.game_end, daemon=True).start()
