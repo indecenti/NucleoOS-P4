@@ -2,7 +2,8 @@
 """Publish to the NucleoOS-P4 distribution repo (GitHub Pages): the app store and the firmware.
 
     python tools/dist.py store [-m "message"] [--apps-dir DIR ...]
-    python tools/dist.py firmware [--version 1.1.106] [--bin build/nucleos-anima.bin] [--notes "..."]
+    python tools/dist.py firmware [--version 1.1.106] [--bin build/nucleos-anima.bin] [--notes "..."] [--gate]
+    python tools/dist.py rollout 50 | promote --rollout 10 --gate | gate on|off   [--channel beta] [--rev3]
     python tools/dist.py main-release [--bin build/nucleos-anima.bin] [--notes "..."] [--replace]
     python tools/dist.py status
 
@@ -21,6 +22,9 @@ firmware   the image goes into a GitHub Release (v<version>, asset nucleos-anima
            factory image for 0x0, separate parts, the SD web pack, SHA256SUMS, install notes;
            tagged on the commit the image was built from, which must already be on origin/main.
            Also writes the web flasher's parts into flash/ (see flash_parts).
+           A rollout above 0 needs --gate (server/ota_gate): boards with an exFAT card and an old recovery would
+           otherwise download, restart and never install, for ever (docs/OTA.md, "Boards that cannot install").
+gate       puts what a channel serves now behind that gate, or straight on Pages again.
 main-release  only that second release, e.g. after pushing the "chore: release" commit.
 status     what Pages serves right now.
 
@@ -48,6 +52,7 @@ import store_sign  # noqa: E402  store key: content pack signatures are checked 
 REPO = "indecenti/nucleoos-p4-store"
 MAIN_REPO = "indecenti/NucleoOS-P4"
 PAGES = "https://indecenti.github.io/nucleoos-p4-store"
+GATE = "https://nucleoos.indexhub.it/ota"      # update gate: server/ota_gate
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 BIN_NAME = "nucleos-anima.bin"
 APP_DESC_MAGIC = 0xABCD5432   # esp_app_desc_t, right after the image + first segment headers
@@ -488,6 +493,41 @@ def check_rollout(pct):
     return pct
 
 
+# ---- the update gate (server/ota_gate, docs/OTA.md "Boards that cannot install") ----
+# Systems 1.2.1-1.2.202 read exFAT cards, their recovery does not: served straight from Pages, a hands-free update
+# makes those boards download and restart for ever. The gate hands out each image once per address.
+def image_name(m):
+    return m["url"].rsplit("/", 1)[-1]
+
+
+def direct_url(m):
+    return f"{PAGES}/ota/{image_name(m)}"
+
+
+def is_gated(m):
+    return m["url"].startswith(GATE + "/i/")
+
+
+def set_gate(m, on):
+    """Point a manifest at the gate or straight at Pages. `url` is not signed: the signature stays good."""
+    m["url"] = f"{GATE}/i/{image_name(m)}" if on else direct_url(m)
+    return m
+
+
+def gate_alive():
+    st, body, _ = fetch(f"{GATE}/gate")
+    return st == 200 and (body or b"").startswith(b"nv-ota-gate ")
+
+
+def check_gate(gated, rollout, ungated=False, halting=False):
+    """Refuse what would make boards loop, and a gate that does not answer (nobody could update). A halt always goes."""
+    if gated and not halting and not gate_alive():
+        sys.exit(f"error: the update gate does not answer at {GATE}/gate: no board could download (server/ota_gate)")
+    if not gated and rollout > 0 and not ungated:
+        sys.exit("error: hands-free updates without the gate make boards with an exFAT card and a recovery older than "
+                 "2.0.3 restart for ever (docs/OTA.md). Use --gate, or --rollout 0, or --ungated if you accept that")
+
+
 def content_requirements():
     """[(pack id, min version)] the firmware in this tree requires (kRequired, nv_content.cpp)."""
     src = os.path.join(ROOT, "components", "nv_content", "nv_content.cpp")
@@ -595,6 +635,8 @@ def cmd_firmware(a):
     rev3 = is_rev3(path)
     channel = channel_dir(v2, a.channel, rev3)
     stable = a.channel == "stable"
+    if v2:
+        check_gate(a.gate, a.rollout, a.ungated)
     checkout(a.dist)
 
     # the image: a release asset named nucleos-anima.bin (nucleos-anima-rev3.bin for a chip rev 3.x
@@ -622,14 +664,16 @@ def cmd_firmware(a):
     manifest.update(signed)   # size, sha256, sig
     # Staged rollout (not signed: it only decides WHEN a signed release installs itself, docs/OTA.md).
     manifest["rollout"] = a.rollout
+    if v2 and a.gate:
+        set_gate(manifest, True)
     if ota_sign.verify(manifest, data):
         sys.exit("error: the signed manifest does not verify against ota_signing_pub.pem")
     os.makedirs(os.path.join(a.dist, channel), exist_ok=True)
     text = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n"
-    names = ["manifest.json"] + ([f"{ver}.json"] if v2 else [])   # <ver>.json: rollback copy (nv_ota)
-    for n in names:
-        with open(os.path.join(a.dist, channel, n), "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+    with open(os.path.join(a.dist, channel, "manifest.json"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    if v2:   # <ver>.json: rollback copy (nv_ota), always straight from Pages: only a person asks for it
+        write_manifest(os.path.join(a.dist, channel, f"{ver}.json"), set_gate(dict(manifest), False))
     sync_pages_workflow(a.dist)
     if v2 and stable:
         flash_parts(build, a.dist, rev3)   # the web flasher installs the newest stable layout-v2 build
@@ -642,7 +686,7 @@ def cmd_firmware(a):
             st, body, _ = fetch(f"{PAGES}/{channel}/manifest.json")
             if st != 200 or json.loads(body or b"{}").get("version") != ver:
                 return False
-            st, _, hdr = fetch(manifest["url"], method="HEAD")
+            st, _, hdr = fetch(direct_url(manifest), method="HEAD")
             return st == 200 and int(hdr.get("Content-Length", -1)) == len(data)
         live = "live" if wait_live(f"firmware {ver}", ready) else "NOT LIVE"
     print(f"PUBLISHED {ver}{suffix} | {a.channel} rollout {a.rollout}% | bin={len(data)} | "
@@ -671,6 +715,7 @@ def cmd_rollout(a):
     p, m = load_channel_manifest(a.dist, a.channel, a.rev3)
     if ota_sign.verify(m):
         sys.exit("error: the current manifest does not verify; refusing to touch it")
+    check_gate(is_gated(m), a.percent, a.ungated, halting=a.percent == 0)
     old = m.get("rollout", 100)
     m["rollout"] = a.percent
     write_manifest(p, m)
@@ -678,6 +723,20 @@ def cmd_rollout(a):
     tag = " rev3" if a.rev3 else ""
     commit_push(a.dist, f"firmware {m['version']}{tag} {a.channel} rollout {what}")
     print(f"ROLLOUT {m['version']}{tag} ({a.channel}): {what}")
+
+
+def cmd_gate(a):
+    """Put the release a channel serves now behind the update gate, or take it out. Image and signature unchanged."""
+    checkout(a.dist)
+    p, m = load_channel_manifest(a.dist, a.channel, a.rev3)
+    if ota_sign.verify(m):
+        sys.exit("error: the current manifest does not verify; refusing to touch it")
+    on = a.state == "on"
+    check_gate(on, m.get("rollout", 100), a.ungated)
+    write_manifest(p, set_gate(m, on))
+    tag = " rev3" if a.rev3 else ""
+    commit_push(a.dist, f"firmware {m['version']}{tag} {a.channel} update gate {a.state}")
+    print(f"GATE {a.state} for {m['version']}{tag} ({a.channel}), rollout {m.get('rollout', 100)}%")
 
 
 def cmd_promote(a):
@@ -689,9 +748,11 @@ def cmd_promote(a):
         sys.exit(f"error: beta serves {m['version']}, not {a.version}")
     if ota_sign.verify(m):
         sys.exit("error: the beta manifest does not verify; refusing to promote it")
+    check_gate(a.gate, a.rollout, a.ungated)
     m["rollout"] = a.rollout
-    for n in ("manifest.json", f"{m['version']}.json"):
-        write_manifest(os.path.join(a.dist, channel_dir(True, "stable", a.rev3), n), m)
+    stable = os.path.join(a.dist, channel_dir(True, "stable", a.rev3))
+    write_manifest(os.path.join(stable, "manifest.json"), set_gate(m, a.gate))
+    write_manifest(os.path.join(stable, f"{m['version']}.json"), set_gate(dict(m), False))
     if a.build:
         flash_parts(os.path.abspath(a.build), a.dist, a.rev3)
     else:
@@ -706,12 +767,13 @@ def cmd_status(a):
         st, body, _ = fetch(f"{PAGES}/{channel}/manifest.json")
         if st == 200:
             m = json.loads(body)
-            bst, _, hdr = fetch(m["url"], method="HEAD")
+            bst, _, hdr = fetch(m["url"] if not is_gated(m) else direct_url(m), method="HEAD")
             sig = "signed" if not ota_sign.verify(m) else "SIGNATURE BAD"
-            print(f"firmware {label}: {m['version']}  rollout {m.get('rollout', 100)}%  {sig}  "
+            print(f"firmware {label}: {m['version']}  rollout {m.get('rollout', 100)}%{'  gated' if is_gated(m) else ''}  {sig}  "
                   f"image {bst} {hdr.get('Content-Length', '?')} B  notes: {m.get('notes', '')}")
         else:
             print(f"firmware {label}: no manifest ({st})")
+    print(f"update gate: {'answers' if gate_alive() else 'does not answer (or is not installed)'}")
     st, body, _ = fetch(f"{PAGES}/store-en.json")
     if st == 200:
         c = json.loads(body)
@@ -730,6 +792,12 @@ def main():
                     help="local checkout of the distribution repo")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    def gate_options(p, gate=True):
+        if gate:
+            p.add_argument("--gate", action="store_true", help="download through the update gate (server/ota_gate)")
+        p.add_argument("--ungated", action="store_true",
+                       help="accept that boards with an exFAT card and an old recovery restart for ever")
+
     s = sub.add_parser("store", help="export the app store, commit, push")
     s.add_argument("-m", "--message", default="")
     s.add_argument("--apps-dir", action="append", help="apps root (repeat); default apps/ + D:\\w4store")
@@ -747,19 +815,29 @@ def main():
                    help="beta: only devices on the beta channel see it (no web flasher, no main release)")
     f.add_argument("--rollout", type=int, default=100,
                    help="percent of devices that install it hands-free (widen later with `rollout`)")
+    gate_options(f)
     f.set_defaults(fn=cmd_firmware)
 
     r = sub.add_parser("rollout", help="change the staged rollout of what a channel serves (0 = halt)")
     r.add_argument("percent", type=int)
     r.add_argument("--channel", choices=("stable", "beta"), default="stable")
     r.add_argument("--rev3", action="store_true", help="the chip revision 3.x channels (ota/v2-rev3)")
+    gate_options(r, gate=False)
     r.set_defaults(fn=cmd_rollout)
+
+    g = sub.add_parser("gate", help="put what a channel serves now behind the update gate (server/ota_gate), or not")
+    g.add_argument("state", choices=("on", "off"))
+    g.add_argument("--channel", choices=("stable", "beta"), default="stable")
+    g.add_argument("--rev3", action="store_true", help="the chip revision 3.x channels (ota/v2-rev3)")
+    gate_options(g, gate=False)
+    g.set_defaults(fn=cmd_gate)
 
     pr = sub.add_parser("promote", help="publish the release the beta channel serves on stable")
     pr.add_argument("--version", default="", help="must match the beta release (a guard)")
     pr.add_argument("--rollout", type=int, default=100)
     pr.add_argument("--build", default="", help="build dir of that image: also refresh the web flasher")
     pr.add_argument("--rev3", action="store_true", help="the chip revision 3.x channels (ota/v2-rev3)")
+    gate_options(pr)
     pr.set_defaults(fn=cmd_promote)
 
     m = sub.add_parser("main-release", help=f"release an image on {MAIN_REPO} (factory image + parts)")

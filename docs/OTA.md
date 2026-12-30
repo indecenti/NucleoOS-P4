@@ -137,13 +137,54 @@ trust (`keygen` / `keygen-backup` refuse to overwrite).
 
 - FAT32 or exFAT card. Recovery reads exFAT from 2.0.3 (system 1.2.203); a board with an older recovery and an
   exFAT card (most cards of 64 GB and more, as sold) downloads updates but never installs them: update it once
-  from the web flasher, or reformat the card as FAT32.
+  from the web flasher, or reformat the card as FAT32. How releases avoid making it restart for ever: next section.
 - A hands-free update that was prepared twice and never installed is left to a manual install (`ota_armed`),
   so a card recovery cannot read never makes the device restart for ever.
 - A microSD card with about 20 MB free (the new image, the card rollback copy, slack). Without a card,
   Settings → Update says so and nothing is downloaded; the system keeps working.
 - Settings → Update shows the probation / confirmed state, the safety copy, the recovery version, the
   crash streak and the channel; so does `update status` in the terminal (`tools/nsh.py "update status"`).
+
+## Boards that cannot install
+
+Systems 1.2.1 to 1.2.202 mount exFAT cards; the recovery they carry (1.0.0, 2.0.2) does not. With an exFAT card a
+hands-free update is downloaded, the board restarts, recovery sees no card, starts the old system again, and that asks
+for the same image 2 to 5 minutes later: for ever, while the board is on. The recovery slot is written only by a
+confirmed newer system, so these boards are repaired by the web flasher or by a FAT32 card, not over the air.
+
+What such a firmware takes from the channel, read from the release tags:
+
+| System | Recovery | Follows `rollout` | exFAT card |
+|---|---|---|---|
+| 1.2.1 to 1.2.33 | 1.0.0 | **no** | loops as long as the channel offers anything newer, even at rollout 0 |
+| 1.2.42 to 1.2.202 | 2.0.2 | yes | loops when its bucket is reached |
+| from 1.2.203 | 2.0.3 | yes | installs; also gives up after two updates armed in vain |
+
+**No static channel can separate them.** Before its first restart a board sends the same requests whatever its card,
+and nothing it compares with the manifest (version, size, hash, free space, bucket) depends on the card's format.
+Files on Pages answer everyone alike, so they restart both kinds or neither. The options, each run against every kind of
+board in `tests/tools/test_ota_gate.py`:
+
+| Option | FAT32, 1.2.42 to 1.2.202 | exFAT, old recovery |
+|---|---|---|
+| rollout 0 | never updated | 1.2.1 to 1.2.33 still loop |
+| rollout above 0 | updated | loop for ever |
+| rollout open one hour a week | only if turned on in that hour | loop for that hour; 1.2.1 to 1.2.33 for ever |
+| `url` that does not answer | never updated | stop |
+| **gate** | updated at the first start | at most 4 restarts in a month, never two in 15 minutes |
+
+**The gate** (`server/ota_gate`, a small service, *not installed yet*). The one thing that gives such a board away is that
+it asks again for an image it already had. The manifest's `url` (not signed) points to the gate, which answers with a
+redirect to the image on Pages, or 410 when the same address got one less than 15 minutes ago (then 1, 7, 30 days). Every
+firmware since 1.2.1 follows the redirect; on any other status it says "Download failed" and does not restart. The
+hands-free install runs only once per start, so a refused board stays on until its owner turns it off and on. If the
+service is down nobody updates and nobody loops; signature, hash and size are checked as always, so the gate
+cannot change what is installed.
+
+`dist.py` refuses a rollout above 0 without the gate (`--ungated` to accept the consequences) and a gate that does not
+answer; `rollout 0` always works. Limits: two boards behind one address wait their turn (the second one updates at its
+next start after 15 minutes), and so does a manual "Install" repeated at once. `<version>.json`, used only when a person
+picks a rollback, points straight to Pages.
 
 ## Channels on Pages
 
@@ -167,11 +208,12 @@ A v1 board can't change its partition table over the air: one reinstall from the
 ## Publishing
 
 ```
-python tools/dist.py firmware --channel beta                 # beta devices first
-python tools/dist.py promote --rollout 10 --build build      # stable, 10 % of devices
+python tools/dist.py firmware --channel beta --gate          # beta devices first
+python tools/dist.py promote --rollout 10 --gate --build build   # stable, 10 % of devices
 python tools/dist.py rollout 50                              # widen
 python tools/dist.py rollout 100
-python tools/dist.py rollout 0                               # HALT: nobody else installs it hands-free
+python tools/dist.py rollout 0                               # HALT: nobody else installs it hands-free (from 1.2.42)
+python tools/dist.py gate on                                 # what is served now, through the gate (or `gate off`)
 python tools/dist.py status                                  # what each channel serves, rollout, signature
 ```
 
@@ -213,7 +255,8 @@ On a board whose safety copy holds the previous release, it installs the candida
 runs: install, retry (restart during probation = retried, not rolled back), rescue, and the four
 drills, re-installing the candidate after each one (about an hour). Exit 0 = all passed.
 Host side: `make -C tests/host ci` (policy, records, codec, fuzzers) and
-`python -m unittest discover -s tests/tools` (sdkconfig drift guard, signing lock-out guard, dist).
+`python -m unittest discover -s tests/tools` (sdkconfig drift guard, signing lock-out guard, dist, the update gate and
+every kind of board against every way to publish).
 
 ### Test-key builds (USB)
 

@@ -1,0 +1,21 @@
+[Unit]
+Description=NucleoOS P4 update gate (each image once per address)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/nv_ota_gate.py --port 8791
+Restart=always
+RestartSec=5
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET
+MemoryMax=64M
+TasksMax=64
+CPUQuota=20%
+
+[Install]
+WantedBy=multi-user.target

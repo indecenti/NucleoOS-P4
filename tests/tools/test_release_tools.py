@@ -3,11 +3,12 @@
   * tools/check_sdkconfig.py - a stale sdkconfig or an eFuse-burning option stops the build
   * tools/ota_sign.py        - an image without the production key is never signed (lock-out guard),
                                the signed message format the firmware verifies
-  * tools/dist.py            - rollout / channel validation
+  * tools/dist.py            - rollout / channel validation, the update gate guard
 
   python -m unittest discover -s tests/tools -v
 """
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -139,6 +140,94 @@ class Dist(unittest.TestCase):
         for bad in (-1, 101):
             with self.assertRaises(SystemExit):
                 self.m.check_rollout(bad)
+
+    # ---- the update gate (docs/OTA.md, "Boards that cannot install") ----
+    def served(self, argv, manifest, alive=True, beta=None):
+        """Run a dist.py command on a throwaway distribution checkout; returns the files of the stable channel."""
+        m = self.m
+        saved = m.fetch, m.checkout, m.commit_push, m.ota_sign.verify, sys.argv, sys.stdout
+        with tempfile.TemporaryDirectory() as d:
+            v2 = os.path.join(d, "ota", "v2")
+            os.makedirs(os.path.join(v2, "beta"))
+            m.write_manifest(os.path.join(v2, "manifest.json"), manifest)
+            if beta:
+                m.write_manifest(os.path.join(v2, "beta", "manifest.json"), beta)
+            pushed = []
+            m.fetch = lambda url, method="GET": (200, b"nv-ota-gate 1\n", {}) if alive else (0, b"", {})
+            m.checkout = lambda dist: None
+            m.commit_push = lambda dist, msg: pushed.append(msg)
+            m.ota_sign.verify = lambda manifest, data=None: ""
+            sys.argv = ["dist.py", "--dist", d] + argv
+            sys.stdout = open(os.devnull, "w")
+            err = ""
+            try:
+                m.main()
+            except SystemExit as e:
+                err = str(e.code or "")
+            finally:
+                sys.stdout.close()
+                m.fetch, m.checkout, m.commit_push, m.ota_sign.verify, sys.argv, sys.stdout = saved
+            out = {}
+            for n in os.listdir(v2):
+                if n.endswith(".json"):
+                    with open(os.path.join(v2, n), encoding="utf-8") as f:
+                        out[n] = json.load(f)
+            self.assertEqual(bool(err), not pushed)
+            return out, err
+
+    def manifest(self, ver="1.2.204", rollout=0, gated=False):
+        return self.m.set_gate({"version": ver, "url": "x/nucleos-anima-%s.bin" % ver, "sha256": "ab", "size": 1, "sig": "s",
+                                "rollout": rollout, "notes": "n"}, gated)
+
+    def test_gate_changes_only_the_url(self):
+        a = self.manifest()
+        out, err = self.served(["gate", "on"], a)
+        b = out["manifest.json"]
+        self.assertEqual(err, "")
+        self.assertEqual(b["url"], "https://nucleoos.indexhub.it/ota/i/nucleos-anima-1.2.204.bin")
+        self.assertEqual({k: v for k, v in a.items() if k != "url"}, {k: v for k, v in b.items() if k != "url"})
+        out, err = self.served(["gate", "off"], b)
+        self.assertEqual(out["manifest.json"], a)
+
+    def test_rollout_needs_the_gate(self):
+        out, err = self.served(["rollout", "25"], self.manifest())
+        self.assertIn("--gate", err)
+        self.assertEqual(out["manifest.json"]["rollout"], 0)
+        out, err = self.served(["rollout", "25", "--ungated"], self.manifest())
+        self.assertEqual((err, out["manifest.json"]["rollout"]), ("", 25))
+        out, err = self.served(["rollout", "25"], self.manifest(gated=True))
+        self.assertEqual((err, out["manifest.json"]["rollout"]), ("", 25))
+        out, err = self.served(["gate", "off"], self.manifest(rollout=25, gated=True))
+        self.assertIn("--gate", err)
+
+    def test_gate_must_answer_except_to_halt(self):
+        for argv in (["rollout", "50"], ["gate", "on"]):
+            out, err = self.served(argv, self.manifest(rollout=25, gated=True), alive=False)
+            self.assertIn("does not answer", err)
+            self.assertEqual(out["manifest.json"]["rollout"], 25)
+        out, err = self.served(["rollout", "0"], self.manifest(rollout=25, gated=True), alive=False)
+        self.assertEqual((err, out["manifest.json"]["rollout"]), ("", 0))
+
+    def test_promote_through_the_gate(self):
+        beta = self.manifest("1.2.205", 100, gated=True)
+        _, err = self.served(["promote", "--rollout", "10"], self.manifest(), beta=beta)
+        self.assertIn("--gate", err)
+        out, err = self.served(["promote", "--rollout", "10", "--gate"], self.manifest(), beta=beta)
+        self.assertEqual(err, "")
+        self.assertTrue(self.m.is_gated(out["manifest.json"]))
+        self.assertEqual(out["manifest.json"]["rollout"], 10)
+        self.assertFalse(self.m.is_gated(out["1.2.205.json"]))     # the rollback copy goes straight to Pages
+
+    def test_gate_serves_what_dist_points_to(self):
+        spec = importlib.util.spec_from_file_location("g", os.path.join(ROOT, "server", "ota_gate", "nv_ota_gate.py"))
+        g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(g)
+        self.assertEqual(g.PAGES, self.m.PAGES + "/ota/")
+        for name in ("nucleos-anima-1.2.204.bin", "nucleos-anima-1.2.204-rev3.bin"):
+            url = self.m.set_gate({"url": "x/" + name}, True)["url"]
+            hit = g.IMAGE.fullmatch(url.split("indexhub.it", 1)[1])
+            self.assertEqual(g.PAGES + hit.group(1), self.m.direct_url({"url": url}))
+            self.assertLess(len(url), 256)                         # Offer.url in nv_ota.cpp
 
 
 if __name__ == "__main__":
