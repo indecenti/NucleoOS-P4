@@ -27,6 +27,25 @@ bool nv_sd_is_mounted(void);
 // Bumps on every mount/unmount transition — poll this to react to insert/remove.
 uint32_t nv_sd_generation(void);
 
+// Card health, counted by the hot-plug monitor at no extra cost (no task, no I/O, nothing written to the
+// card). When a card counts as unreliable, and why it matters to Wi-Fi: nv_sd_judge.h.
+typedef struct {
+    uint32_t mounts;        // mounts since boot (any card)
+    uint32_t drops;         // this card lost while mounted (two missed pings in a row)
+    uint32_t returns;       // ...and back again without a reboot
+    uint32_t blips;         // single missed pings that recovered
+    uint32_t last_drop_s;   // uptime in seconds of the last drop (0 = none)
+    uint32_t serial;        // CID serial of the current (or last) card
+    bool     unreliable;    // judged unreliable (see above)
+} nv_sd_health_t;
+void nv_sd_health(nv_sd_health_t *out);
+
+// Milliseconds since the card last missed a ping or was lost; UINT32_MAX = never since boot.
+uint32_t nv_sd_trouble_age_ms(void);
+
+// Bumps once each time a card is first judged unreliable: the UI polls it to post one notification.
+uint32_t nv_sd_alert_generation(void);
+
 // Total / free bytes of the mounted card (either out-param may be NULL). False if unmounted.
 bool nv_sd_info(uint64_t *total_bytes, uint64_t *free_bytes);
 

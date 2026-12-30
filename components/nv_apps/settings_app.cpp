@@ -1155,6 +1155,13 @@ void sto_build_body(void) {
         lv_obj_t *d = lv_label_create(card);
         lv_label_set_text_fmt(d, nv_tr(NV_STR_MB_FREE_OF), free_mb, tot_mb);
         lv_obj_set_style_text_color(d, th->text_dim, 0);
+        nv_sd_health_t hl;
+        nv_sd_health(&hl);
+        if (hl.unreliable) {   // the monitor's verdict (nv_sd_health), the target of its notification
+            lv_obj_t *w = nv_kit_info(s_sto_col);
+            lv_label_set_text_fmt(w, "%s  %s", LV_SYMBOL_WARNING, nv_tr(NV_STR_SD_UNRELIABLE));
+            lv_obj_set_style_text_color(w, th->danger, 0);
+        }
     } else {
         lv_obj_t *w = nv_kit_info(s_sto_col);
         lv_label_set_text_fmt(w, "%s  %s", LV_SYMBOL_WARNING, nv_tr(NV_STR_SD_MISSING));
@@ -1191,7 +1198,8 @@ void sto_build_body(void) {
     }
 }
 void sto_poll(lv_timer_t *) {
-    const uint32_t g = nv_sd_generation(), u = nv_usb_storage_generation();
+    // A health verdict without a remount (missed pings) bumps only the alert generation: fold it in.
+    const uint32_t g = nv_sd_generation() + nv_sd_alert_generation(), u = nv_usb_storage_generation();
     if (g != s_sto_gen || u != s_sto_usb_gen) {   // hot-plug: card in/out, USB drive/card swap
         s_sto_gen = g;
         s_sto_usb_gen = u;
@@ -1208,7 +1216,7 @@ void cat_storage(lv_obj_t *content) {
     s_sto_pending = false;
     s_sto_col = nv_kit_scroll_column(content);
     lv_obj_add_event_cb(s_sto_col, sto_page_deleted, LV_EVENT_DELETE, nullptr);
-    s_sto_gen = nv_sd_generation();
+    s_sto_gen = nv_sd_generation() + nv_sd_alert_generation();
     s_sto_usb_gen = nv_usb_storage_generation();
     s_fmt_armed = -1;
     sto_build_body();
@@ -4406,6 +4414,9 @@ void settings_build(lv_obj_t *content) {
         else if (!strcmp(pg, "bluetooth")) s_sel = 1;
         else if (!strcmp(pg, "sound")) s_sel = 4;
         else if (!strcmp(pg, "datetime")) s_sel = 7;
+        else if (!strcmp(pg, "storage")) {   // the SD health notification
+            for (int i = 0; i < kCatN; i++) if (kCats[i].build == cat_storage) s_sel = i;
+        }
         else if (!strcmp(pg, "update") || !strcmp(pg, "content")) {
             void (*want)(lv_obj_t *) = !strcmp(pg, "update") ? cat_update : cat_content;
             for (int i = 0; i < kCatN; i++) if (kCats[i].build == want) s_sel = i;

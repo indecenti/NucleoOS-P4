@@ -5440,6 +5440,18 @@ lv_color_t wifi_color(const NvTheme *th, nv_wifi_state_t st) {
     }
 }
 void storage_icons(lv_obj_t *sd, lv_obj_t *usb) {
+    // A card the monitor judged unreliable (nv_sd_health): one warning, tap = Settings > Storage.
+    // Both shells call this every second; the generation makes it fire once per verdict.
+    static uint32_t sd_alert_seen = 0;
+    const uint32_t ag = nv_sd_alert_generation();
+    if (ag != sd_alert_seen) {
+        sd_alert_seen = ag;
+        nv_note_opts_t o = {};
+        o.tag = "sd-health";
+        o.app = "settings";
+        o.page = "storage";
+        nv_notify_post_ex(NV_NOTE_WARN, nv_tr(NV_STR_STORAGE_SD), nv_tr(NV_STR_SD_UNRELIABLE), &o);
+    }
     if (sd) {   // the SD glyph only while a card is actually mounted
         if (nv_sd_is_mounted()) lv_obj_remove_flag(sd, LV_OBJ_FLAG_HIDDEN);
         else                    lv_obj_add_flag(sd, LV_OBJ_FLAG_HIDDEN);

@@ -1,5 +1,7 @@
 // nv_sd — microSD mount + hot-plug monitor. See nv_sd.h.
 #include "nv_sd.h"
+#include "nv_sd_judge.h"
+#include "nv_sdio_clock.h"
 #include "nv_usb_storage.h"
 #include "nv_pins.h"
 #include "nv_log.h"
@@ -8,6 +10,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
@@ -17,6 +20,7 @@
 #include "esp_log.h"
 
 #include <stdio.h>   // FILE / fopen / fclose for the removal-safe wrappers
+#include <string.h>
 
 static const char *TAG = "sd";
 #define NV_SD_MOUNT_POINT "/sdcard"
@@ -45,6 +49,32 @@ SemaphoreHandle_t         s_busy_lock  = nullptr;
 int                       s_busy       = 0;
 bool                      s_unmounting = false;
 
+// Card health (nv_sd_judge.h): fed by the monitor and do_mount, read as a snapshot under s_judge_mux. A few
+// words of RAM: no task, no timer, nothing written to the card it is judging.
+portMUX_TYPE      s_judge_mux = portMUX_INITIALIZER_UNLOCKED;
+NvSdJudge         s_judge;
+volatile uint32_t s_alert_gen = 0;
+volatile uint32_t s_trouble_ms = 0;   // uptime of the last missed ping or lost card (0 = never)
+
+uint32_t uptime_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+uint32_t uptime_s(void)  { return (uint32_t)(esp_timer_get_time() / 1000000); }
+void trouble(void) { const uint32_t t = uptime_ms(); s_trouble_ms = t ? t : 1; }
+
+template <class F> auto judge(F f) {
+    portENTER_CRITICAL(&s_judge_mux);
+    auto r = f(s_judge);
+    portEXIT_CRITICAL(&s_judge_mux);
+    return r;
+}
+
+// The card has just been judged unreliable: once per card, and per boot.
+void health_alert(const char *why) {
+    const nv_sd_health_t h = judge([](NvSdJudge &j) { return j.h; });
+    NV_LOGW(TAG, "SD card unreliable (%s; serial %08lX, %lu drops, %lu returns, %lu blips)", why,
+            (unsigned long)h.serial, (unsigned long)h.drops, (unsigned long)h.returns, (unsigned long)h.blips);
+    s_alert_gen = s_alert_gen + 1;
+}
+
 void lock(void)   { if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY); }
 void unlock(void) { if (s_lock) xSemaphoreGive(s_lock); }
 
@@ -71,7 +101,10 @@ bool do_mount(void) {
     // 40 MHz high-speed (Espressif's P4 EV-board BSP default; slot 0 sits on the dedicated IO-MUX
     // pins). A card without HS support is kept at 20 MHz by the driver itself; if the HS switch
     // fails outright (marginal card/wiring) the retry below drops to 20 MHz until reboot.
-    host.max_freq_khz = s_hs_off ? SDMMC_FREQ_DEFAULT : SDMMC_FREQ_HIGHSPEED;
+    // Also at 20 MHz: a card that fell out and came straight back, or that was failing when the bus to the
+    // C6 on the same controller died (nv_sdio_clock).
+    const bool gentle = s_hs_off || nv_sdio_clock_card_blamed() || judge([](NvSdJudge &j) { return j.gentle(); });
+    host.max_freq_khz = gentle ? SDMMC_FREQ_DEFAULT : SDMMC_FREQ_HIGHSPEED;
 
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 4;
@@ -108,6 +141,8 @@ bool do_mount(void) {
 
     s_mounted = true;
     s_gen = s_gen + 1;   // not ++: volatile increment is deprecated in C++20
+    const uint32_t serial = (uint32_t)s_card->cid.serial, now = uptime_s();
+    if (judge([=](NvSdJudge &j) { return j.mounted(serial, now); })) health_alert("keeps dropping out");
     const uint64_t mb =
         ((uint64_t)s_card->csd.capacity * s_card->csd.sector_size) / (1024 * 1024);
     NV_LOGI(TAG, "SD mounted at %s (%llu MB, %d kHz)", NV_SD_MOUNT_POINT, mb, s_card->real_freq_khz);
@@ -166,7 +201,8 @@ bool do_unmount(void) {
 void monitor_task(void *) {
     int miss = 0;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(1500));
+        const uint32_t retry = judge([](NvSdJudge &j) { return j.retry_ms(); });
+        vTaskDelay(pdMS_TO_TICKS(s_mounted ? NvSdJudge::kPollMs : retry));
         if (!s_mounted) {
             lock();
             if (do_mount()) miss = 0;   // card inserted -> came online
@@ -175,13 +211,22 @@ void monitor_task(void *) {
             // Ping the card (CMD13). Two consecutive misses => really gone (survive bus blips).
             const esp_err_t st = s_card ? sdmmc_get_status(s_card) : ESP_FAIL;
             if (st != ESP_OK) {
+                trouble();
                 if (++miss >= 2) {
                     const bool gone = do_unmount();   // locks s_lock itself, only for the teardown
+                    if (gone) {   // a lost card (not an eject)
+                        const uint32_t now = uptime_s();
+                        judge([=](NvSdJudge &j) { j.lost(now); return 0; });
+                    }
                     // Reset only on a real teardown; if it was DEFERRED (handles still open) keep
                     // miss latched so the very next poll re-attempts instead of re-arming from 0.
                     if (gone) miss = 0;
                 }
             } else {
+                if (miss == 1) {   // one missed ping, then fine: a blip a healthy card never shows
+                    const uint32_t now = uptime_s();
+                    if (judge([=](NvSdJudge &j) { return j.blip(now); })) health_alert("missed status pings");
+                }
                 miss = 0;
             }
         }
@@ -231,6 +276,18 @@ bool nv_sd_fatfs_path(const char *vfs_path, char *out, size_t cap) {
 }
 
 uint32_t nv_sd_generation(void) { return s_gen; }
+
+void nv_sd_health(nv_sd_health_t *out) {
+    if (!out) return;
+    *out = judge([](NvSdJudge &j) { return j.h; });
+}
+
+uint32_t nv_sd_trouble_age_ms(void) {
+    const uint32_t t = s_trouble_ms;
+    return t ? uptime_ms() - t : UINT32_MAX;
+}
+
+uint32_t nv_sd_alert_generation(void) { return s_alert_gen; }
 
 bool nv_sd_info(uint64_t *total_bytes, uint64_t *free_bytes) {
     // A file session (not s_lock) keeps the volume alive for the duration of the FATFS query, so

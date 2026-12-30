@@ -101,6 +101,7 @@ symbolic links, users and permissions. Use `xargs` instead of loops, for example
 | `rev` | `rev [FILE...]` | reverse each line |
 | `rm` | `rm [-rfv] FILE...` | remove files or directories |
 | `rmdir` | `rmdir DIR...` | remove empty directories |
+| `sd` | `sd` | microSD card state and health |
 | `sed` | `sed [-n] [-i] [-e SCRIPT] SCRIPT [FILE...]` | stream editor (s d p q =) |
 | `sensors` | `sensors` | chip temperature |
 | `seq` | `seq [-s SEP] [-w] [FIRST [INC]] LAST` | print a sequence of numbers |

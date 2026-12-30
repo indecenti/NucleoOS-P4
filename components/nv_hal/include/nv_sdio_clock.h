@@ -12,6 +12,8 @@
 //      that clock to esp_hosted_sdio_set_config(); nv_sdio_clock_boot() then saves it in NVS.
 //   3. After a power cut the RTC memory is gone: nv_sdio_clock_boot() finds the clock in NVS and
 //      restarts once, early, to apply it (never while a fresh image is on probation).
+//   4. The microSD card shares the controller: a failure that comes while the card is failing too leaves the
+//      clock alone, once per power-on, and the card is mounted at 20 MHz instead (nv_sdio_policy.h).
 #pragma once
 
 #include <stdbool.h>
@@ -29,6 +31,8 @@ uint32_t nv_sdio_clock_khz(void);       // clock of this boot
 uint32_t nv_sdio_clock_default(void);   // the build's clock (40000)
 uint32_t nv_sdio_clock_saved(void);     // clock saved for the next boots (0 = the build's)
 uint32_t nv_sdio_clock_falls(void);     // bus failures since the last power-on
+
+bool nv_sdio_clock_card_blamed(void);   // point 4 happened since the last power-on
 
 // Choose the clock from the next boot on: the build's clock (also clears the saved one), 20000 or
 // 10000 kHz. False for any other value.

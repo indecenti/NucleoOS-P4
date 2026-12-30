@@ -708,6 +708,7 @@ typedef enum {
     NV_STR_CONTENT_WEB_LOCAL,           // web changed on the device
     NV_STR_CONTENT_NOTE_MISSING,        // notification
     NV_STR_CONTENT_NOTE_DONE,           // notification
+    NV_STR_SD_UNRELIABLE,               // notification + Storage page: the microSD keeps failing
     NV_STR_APP_DMD,                     // launcher: the DMD Pinball app
     NV_STR_DMD_WAITING,
     NV_STR_DMD_SETUP_FMT,               // DMD idle page: dmdext setup (%s = ws:// URL)

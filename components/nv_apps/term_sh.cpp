@@ -1933,6 +1933,28 @@ int b_df(Ctx &c) {
     return 0;
 }
 
+// sd: the microSD card's state and the health counters of its hot-plug monitor (nv_sd_health).
+int b_sd(Ctx &c) {
+    nv_sd_health_t h;
+    nv_sd_health(&h);
+    uint64_t t = 0, fr = 0;
+    if (nv_sd_info(&t, &fr)) {
+        char a[16];
+        human(t, a, sizeof a);
+        outf(c, "mounted %s, %lu kHz, serial %08lX\n", a, (unsigned long)nv_sd_bus_khz(), (unsigned long)h.serial);
+    } else {
+        outf(c, "no card mounted\n");
+    }
+    outf(c, "health: %s\n", h.unreliable ? "UNRELIABLE - back up and replace the card" : "ok");
+    outf(c, "mounts %lu  drops %lu  returns %lu  blips %lu", (unsigned long)h.mounts, (unsigned long)h.drops,
+         (unsigned long)h.returns, (unsigned long)h.blips);
+    if (h.last_drop_s) outf(c, "  last drop at %lus uptime", (unsigned long)h.last_drop_s);
+    outf(c, "\n");
+    if (nv_sdio_clock_card_blamed())
+        outf(c, "the bus to the C6 (Wi-Fi) failed while this card was failing: card kept at 20 MHz\n");
+    return 0;
+}
+
 int b_xxd(Ctx &c) {
     Flags f;
     const char *lim = nullptr;
@@ -7225,6 +7247,7 @@ const Builtin kBuiltins[] = {
     {"rev", b_rev, "rev [FILE...]", "reverse each line"},
     {"rm", b_rm, "rm [-rfv] FILE...", "remove files or directories"},
     {"rmdir", b_rmdir, "rmdir DIR...", "remove empty directories"},
+    {"sd", b_sd, "sd", "microSD card state and health"},
     {"sed", b_sed, "sed [-n] [-i] [-e SCRIPT] SCRIPT [FILE...]", "stream editor (s d p q =)"},
     {"sensors", b_sensors, "sensors", "chip temperature"},
     {"seq", b_seq, "seq [-s SEP] [-w] [FIRST [INC]] LAST", "print a sequence of numbers"},

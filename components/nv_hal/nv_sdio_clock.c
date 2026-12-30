@@ -3,6 +3,8 @@
 
 #include "nv_config.h"
 #include "nv_log.h"
+#include "nv_sd.h"
+#include "nv_sdio_policy.h"
 
 #include "esp_attr.h"
 #include "esp_system.h"
@@ -28,6 +30,10 @@ typedef struct {
 } rec_t;
 
 static RTC_NOINIT_ATTR rec_t s_rec;
+// The card was blamed for a bus failure since the power-on (nv_sdio_policy.h). Its own record: s_rec exists
+// only on a board whose clock was lowered.
+#define BLAME_MAGIC 0xCA2DB1A3u
+static RTC_NOINIT_ATTR uint32_t s_blame, s_blame_check;
 static uint32_t s_boot_khz;   // clock handed to esp_hosted this boot; 0 = its default
 
 // Only clocks below the build's: a lower clock is the one thing this module ever asks for.
@@ -43,8 +49,6 @@ static void rec_set(uint32_t khz, uint32_t falls) {
     s_rec.falls = falls;
     s_rec.magic = REC_MAGIC;
 }
-
-static uint32_t lower(uint32_t khz) { return khz > 20000 ? 20000 : 10000; }
 
 // Before esp_hosted's own constructor (port_esp_hosted_host_init.c, no priority), which starts the
 // bus: on RISC-V ESP-IDF runs every priority constructor first (startup.c, do_global_ctors). With no
@@ -62,13 +66,17 @@ static void __attribute__((constructor(200))) sdio_clock_early(void) {
 static void on_shutdown(void) {
     const char *t = pcTaskGetName(NULL);
     if (!t || (strcmp(t, "sdio_read") != 0 && strcmp(t, "sdio_write") != 0)) return;
+    const nv_sdio_next_t n = nv_sdio_after_failure(nv_sdio_clock_khz(), nv_sd_trouble_age_ms(), nv_sdio_clock_card_blamed());
+    if (n.blame_card) { s_blame = BLAME_MAGIC; s_blame_check = ~BLAME_MAGIC; return; }   // same clock again
     const uint32_t falls = (rec_ok() ? s_rec.falls : 0) + 1;
-    rec_set(lower(nv_sdio_clock_khz()), falls);
+    rec_set(n.khz, falls);
 }
 
 void nv_sdio_clock_boot(bool may_restart) {
     if (esp_register_shutdown_handler(on_shutdown) != ESP_OK)
         NV_LOGE(TAG, "no shutdown handler slot: a bus failure will not lower the clock");
+    if (nv_sdio_clock_card_blamed())
+        NV_LOGW(TAG, "the bus to the C6 failed while the microSD card was failing too: same clock, card at 20 MHz");
     const uint32_t saved = nv_sdio_clock_saved();
     if (rec_ok()) {
         if (!s_boot_khz) {   // esp_hosted was up before the constructor ran: never seen, but no loop
@@ -93,6 +101,8 @@ void nv_sdio_clock_boot(bool may_restart) {
 uint32_t nv_sdio_clock_khz(void) { return s_boot_khz ? s_boot_khz : DEFAULT_KHZ; }
 uint32_t nv_sdio_clock_default(void) { return DEFAULT_KHZ; }
 uint32_t nv_sdio_clock_falls(void) { return rec_ok() ? s_rec.falls : 0; }
+
+bool nv_sdio_clock_card_blamed(void) { return s_blame == BLAME_MAGIC && s_blame_check == ~BLAME_MAGIC; }
 
 uint32_t nv_sdio_clock_saved(void) {
     const int v = nv_config_get_int(KEY_KHZ, 0);
