@@ -314,9 +314,9 @@ Da provare sulla scheda: che WAMR di NucleoOS crei da se' la memoria importata c
   denso verdi; prova.py con e senza motore e conformita' verdi.
 - **Caricamento**: la P4 oggi non e' collegata al PC (COM3 = VGA32, COM4 = Cardputer, COM6 = StickS3). Serve il cavo sulla
   porta USB-C **FS** (USB-Serial/JTAG). Prima la copia intera della flash (16 MB) in
-  `C:\Users\niki0\Documents\Nucleo-P4\backup-flash-p4\` (fuori da ogni repository), riletta e confrontata; poi solo la
+  una cartella fuori da ogni repository, riletta e confrontata; poi solo la
   partizione `system` (0x120000) col firmware nuovo: NVS, recovery, `assets` (copia di sicurezza) restano.
-- **Caricato il 15 dicembre** (P4 su COM5, ESP32-P4 rev 1.3, MAC 30:ed:a0:ea:c2:53): copia intera della flash letta due
+- **Caricato il 15 dicembre** (P4 su COM5, ESP32-P4 rev 1.3): copia intera della flash letta due
   volte, SHA-256 uguali (963c2f69...cedfae), tabella delle partizioni e versioni (system 1.2.198, recovery 2.0.2)
   controllate, istruzioni in `backup-flash-p4\LEGGIMI.txt` (fuori dal repository). Scritta solo `system` (0x120000,
   6 361 984 byte, hash verificato). NucleoOS riparte (ABI 21, "WAMR runtime up"), nessun periodo di prova (la scrittura
@@ -375,7 +375,7 @@ Da provare sulla scheda: che WAMR di NucleoOS crei da se' la memoria importata c
   per nome 6 strumenti a campioni e suona le 10 tracce, livello del flusso 8825 contro 8599 della parte mancante.
 - Per la distribuzione dal negozio la libreria non puo' stare nella cartella dati dell'utente: da decidere (pacchetto di
   contenuti o download al primo avvio).
-- **Firmware 2 scritto il 15 dicembre** (nuova copia intera prima: `backup-flash-p4\p4_30eda0eac253_firmware-thread1_2026-12-15.bin`,
+- **Firmware 2 scritto il 15 dicembre** (nuova copia intera prima: `backup-flash-p4\p4_firmware-thread1_2026-12-15.bin`,
   SHA-256 3e2ec138...598acb, letta due volte). NucleoOS riparte; l'app 1.6 dice "diretto 1" (il thread del motore manda gli
   'AU' da se').
 - **Misure col firmware 2** (regia del PC, gruppo 9, P4 a -67 dBm), 60-90 s a giro:
@@ -410,7 +410,7 @@ Da provare sulla scheda: che WAMR di NucleoOS crei da se' la memoria importata c
   cambiato da se', lo rimette e lo scrive nel registro ("modem sleep was N on the C6, set back to 0"); `wifi status` mostra
   `ps=`; `wifi ps none|min|max` lo cambia (per la prova A/B dalla console remota `/api/term/run`). Il risparmio resta spento
   per tutto il sistema come gia' oggi (la scheda e' alimentata): non serve legarlo all'app.
-- **Firmware 3 scritto** (copia intera prima: `p4_30eda0eac253_firmware2_2026-12-15.bin`, SHA-256 5ae4ea3a...1a7650).
+- **Firmware 3 scritto** (copia intera prima: `p4_firmware2_2026-12-15.bin`, SHA-256 5ae4ea3a...1a7650).
   Prova A/B a -69 dBm, app chiuse, 30 ping: risparmio spento 15/462/3087 ms (min/medio/max), `min` 43/237/793, di nuovo
   spento 13/320/1599; dalla P4 al router 5/188/719 (5% persi). **Il risparmio non e' la causa** (il C6 non lo cambia da
   se': `fixed 0`). Il Bluetooth (2 dispositivi abbinati spenti cercati in sottofondo) pesa: acceso 506 ms medi, spento
@@ -437,7 +437,7 @@ Da provare sulla scheda: che WAMR di NucleoOS crei da se' la memoria importata c
 
 - **Il Wi-Fi era il problema principale**: la P4 al PC riceveva il router a **-84 dBm** (5-10% di perdite in aria, ping
   150-250 ms, picchi di secondi, una volta 77 s senza rete). Collegata al punto d'accesso ARCADIA-BAND dello StickS3
-  (stesso canale 6, 192.168.4.x) riceve a **-37 dBm**. Per tornare a casa: Impostazioni > Wi-Fi > nonnoBob.
+  (stesso canale 6, 192.168.4.x) riceve a **-37 dBm**. Per tornare a casa: Impostazioni > Wi-Fi > la rete di casa.
 - **Motore (motore/am.cpp)**: anticipo 800 ms dichiarato al master; protezione (niente 'AU' finche' il lettore non e' a
   tempo da 2 s, stop sopra l'anticipo); limite "pieno" sul solo motore (85/75); costo per traccia tarato (scala dal 25esimo
   percentile delle durate, tetto 6, salvata nel file "scala"); carico a vuoto dopo 5 s senza tracce; grappoli 'AM'
