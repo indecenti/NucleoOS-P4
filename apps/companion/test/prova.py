@@ -130,7 +130,7 @@ class App:
         assert rc == 0 and not self.err, f"l'app e' caduta ({rc}): " + "".join(self.err)[:1500]
 
 
-def vicino(a, b, d=20):
+def vicino(a, b, d=10):
     if isinstance(b, str):
         b = tuple(int(b[i:i + 2], 16) for i in (1, 3, 5))
     return all(abs(x - y) <= d for x, y in zip(a, b))
@@ -251,7 +251,7 @@ def griglie():
         d = f.connessi[-1].dev
         assert d["KEYS_TOTAL"] == str(c * r) and d["KEYS_PER_ROW"] == str(c), d
         colore_tasto(a, 0, "#c8201e")
-        aspetta(lambda: a.pixel(c * r) != (0, 0, 0))
+        colore_tasto(a, c * r - 1, {8: "#23262b", 50: "#000000"}.get(c * r, "#23262b"))
         assert abs(int(d["BITMAPS"]) - px) <= 1, d
         if g in (1, 5):
             a.foto(f"griglia_{c}x{r}")
@@ -284,7 +284,7 @@ def spezzati():
         a.vivo()
         colore_tasto(a, 0, "#c8201e", 15)
         c = f.connessi[0]
-        aspetta(lambda: a.pixel(32, 0, 44) != (0, 0, 0))
+        colore_tasto(a, 31, "#23262b", 15)            # la pagina e' arrivata tutta
         if modo == 2:
             c.pezzi = 0
             c.manda("\n".join(f"KEY-STATE DEVICEID=0A1B2C3D KEY={i} COLOR=#10c040 BITMAP=x" for i in range(32)))
@@ -433,8 +433,7 @@ def tastiera():
     a.tasto(INVIO)
     a.vivo()
     colore_tasto(a, 0, "#c8201e")
-    a.tasto(DESTRA)                                   # mostra il fuoco
-    a.tasto(DESTRA)
+    a.tasto(DESTRA)                                   # il fuoco si vede gia': la tastiera e' in uso
     a.tasto(GIU)
     a.di("tasto", SPAZIO, 1)
     aspetta(lambda: f.eventi == [(9, True)])
@@ -496,12 +495,13 @@ def primo_avvio():
     a.tocca(COLLEGA)
     a.vivo()
     assert f.connessi[-1].dev["KEYS_TOTAL"] == "15"
+    colore_tasto(a, 14, "#23262b")
     a.tocca(INGRANAGGIO)
     a.tocca(GRIGLIA + 4)
     a.tocca(COLLEGA)
     a.vivo(2)
     aspetta(lambda: f.connessi and f.connessi[-1].dev.get("KEYS_TOTAL") == "32")
-    assert "quit" in f.eventi
+    aspetta(lambda: "quit" in f.eventi, cosa="saluto")
     a.chiudi()
 
 

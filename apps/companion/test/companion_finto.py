@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROSSO, VERDE, BLU, VIOLA, GRIGIO, AMBRA = "#c8201e", "#138a4a", "#1d4f9e", "#5b3596", "#23262b", "#c47a08"
 PAGINE = [
-    ("CAM 1:r CAM 2 CAM 3 CAM 4 CAM_5 DRONE PGM_KEY FTB "
+    ("CAM_1:r CAM_2 CAM_3 CAM_4 CAM_5 DRONE PGM_KEY FTB "
      "CAM_1:g CAM_2 CAM_3 CAM_4 CUT:w AUTO:a MIX_1.0s WIPE "
      "INTRO:b OSPITI TITOLI:v SOTTO_PANCIA LOGO:v PUNTI REPLAY:a REPLAY_50% "
      "REC:r LIVE:g MIC_1 MIC_2 MUSICA APPLAUSI PAUSA TIMER_12:40"),
@@ -79,11 +79,12 @@ class Collegato:
     def manda(self, riga):
         d = (riga + self.a_capo).encode() if isinstance(riga, str) else riga
         with self.lucchetto:
-            if not self.pezzi:
+            pezzi = self.pezzi
+            if not pezzi:
                 return self.frame(d)
             primo = True
             while d:
-                k = random.randint(1, self.pezzi)
+                k = random.randint(1, pezzi)
                 p, d = d[:k], d[k:]
                 self.frame(p, 1 if primo or not self.frammenta else 0, not self.frammenta or not d)
                 primo = False

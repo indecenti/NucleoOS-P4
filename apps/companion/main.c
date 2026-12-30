@@ -14,14 +14,15 @@
 #include "disegno.h"
 #include "testi.h"
 
+// valori che a 16 bit restano neutri (il verde ha un bit in piu': fuori passo i grigi virano al rosa o al verde)
 #define C_FONDO    RGB(9, 10, 12)
-#define C_BARRA    RGB(19, 21, 25)
-#define C_POZZO    RGB(24, 27, 32)
+#define C_BARRA    RGB(16, 20, 24)
+#define C_POZZO    RGB(24, 28, 32)
 #define C_ALTO     RGB(38, 42, 49)
 #define C_FILO     RGB(54, 59, 68)
-#define C_INK      RGB(240, 242, 245)
+#define C_INK      RGB(240, 244, 248)
 #define C_MEDIO    RGB(164, 171, 182)
-#define C_FIOCO    RGB(104, 112, 124)
+#define C_FIOCO    RGB(132, 140, 152)
 #define C_VIVO     RGB(56, 203, 124)
 #define C_AMBRA    RGB(255, 180, 60)
 #define C_ROSSO    RGB(240, 82, 74)
@@ -305,7 +306,8 @@ static void disegna_tasto(int i) {
         const uint32_t c = k->ha_colore ? k->colore : 0;
         riquadro(x, y, LATO, LATO, r, c ? smorza(c, luce) : C_POZZO);
         tasto_testo(k, x, y, luce);
-    } else { riquadro(x, y, LATO, LATO, r, RGB(15, 17, 20)); bordo(x, y, LATO, LATO, r, 1, C_ALTO); }
+    } else { riquadro(x, y, LATO, LATO, r, RGB(16, 16, 16)); bordo(x, y, LATO, LATO, r, 1, C_ALTO); }
+    if (!vivo) bordo(x, y, LATO, LATO, r, 1, C_ALTO);           // spento, ma il tasto si riconosce ancora
     if (giu) bordo(x, y, LATO, LATO, r, 4, C_INK);
     else if (k->premuto && vivo) bordo(x, y, LATO, LATO, r, 3, C_AMBRA);
     if (col_fuoco(K_TASTO + i)) bordo(x - 4, y - 4, LATO + 8, LATO + 8, r + 4, 3, C_FUOCO);

@@ -62,6 +62,7 @@ int main(int n, char **a) {
             free(z);
         }
     }
+    if (d) closedir(d);
     PROVA(png >= 5);
     // protocollo: casi noti
     vivo("1.18.0"); PROVA(S.fase == SAT_VIVO && S.png && S.px_chiesti == 119 && S.api == 1018);
