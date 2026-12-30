@@ -70,6 +70,11 @@ Compila l'app vera con un finto sistema (`test/host.c`, WebSocket vero, stessi l
 Companion: `python3 apps/companion/test/companion_finto.py --ascolta 0.0.0.0 --porta 16623`.
 Il finto Companion segue la nostra lettura della documentazione: non sostituisce la prova con quello vero.
 
+## Pubblicazione
+
+In `server/appstore/catalog.json` l'app ha `"hidden": true`: nessuna esportazione la mette nello Store pubblico. Il campo si toglie dopo
+la prova sulla scheda.
+
 ## Da provare sulla scheda
 
 1. Companion vero (5.x e, se possibile, 3.5 / 4.x): comparsa tra le superfici, immagini con i colori e il verso giusti, testo, tasto

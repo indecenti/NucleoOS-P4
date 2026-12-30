@@ -411,7 +411,7 @@
       }
     },
     "companion": {
-      "category": "productivity", "featured": false, "regions": ["*"],
+      "hidden": true, "category": "productivity", "featured": false, "regions": ["*"],
       "names": { "en": "Control Panel for Companion", "it": "Pannello di regia per Companion", "es": "Panel de control para Companion", "fr": "Pupitre pour Companion", "de": "Bedienpult für Companion" },
       "descriptions": {
         "en": "Turns the board into a touch control surface for Bitfocus Companion over Wi-Fi: your buttons with their images and colours, press and release, several fingers at once, page change and PIN lock. Finds Companion on the network and reconnects by itself.",
