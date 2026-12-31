@@ -18,6 +18,7 @@ on:
       - "partitions.csv"
       - "sdkconfig.defaults*"
       - "dependencies.lock"
+      - "dependencies.rev3.lock"
       - "tools/anima_phrases.txt"
       - "tools/gen_anima_phrases.py"
       - "tools/check_sdkconfig.py"
@@ -36,6 +37,7 @@ on:
       - "partitions.csv"
       - "sdkconfig.defaults*"
       - "dependencies.lock"
+      - "dependencies.rev3.lock"
       - "tools/anima_phrases.txt"
       - "tools/gen_anima_phrases.py"
       - "tools/check_sdkconfig.py"
@@ -116,6 +118,63 @@ jobs:
             build/nucleos-anima.bin
             build/nucleos-anima.elf
             build/nucleos-anima.map
+
+  # Same sources for chip revision 3.x: its own ESP-IDF, defaults and component lock (tools/build_rev3.ps1).
+  firmware-rev3:
+    name: Firmware rev 3.x build + memory budgets
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.6
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trust the workspace (container runs as another user)
+        run: git config --global --add safe.directory '*'
+
+      - name: WAMR (pinned commit + project patch)
+        run: sh tools/ci/fetch_wamr.sh
+
+      - name: Component cache
+        uses: actions/cache@v4
+        with:
+          path: managed_components
+          key: idf-components-rev3-${{ hashFiles('dependencies.rev3.lock') }}
+
+      - name: Component manager (same version as the dev toolchain)
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          python -m pip install -q "idf-component-manager==2.4.11"
+          python -m pip show idf-component-manager | grep -i '^version'
+
+      - name: Build
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          idf.py -B build_rev3 -DSDKCONFIG=build_rev3/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.rev3" build
+
+      # A rewritten lock means the build did not use the locked component set.
+      - name: Lock file unchanged
+        run: |
+          if ! git diff --exit-code -- dependencies.lock dependencies.rev3.lock; then
+            echo "::error file=dependencies.rev3.lock::the component manager re-solved dependencies; pin the new versions in main/idf_component.yml"
+            exit 1
+          fi
+
+      - name: Memory budgets
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          python tools/ci/check_budgets.py build_rev3
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-rev3-${{ github.sha }}
+          retention-days: 14
+          path: |
+            build_rev3/nucleos-anima.bin
+            build_rev3/nucleos-anima.elf
+            build_rev3/nucleos-anima.map
 
   host-tests:
     name: Host unit tests + fuzzers (64/32-bit)
