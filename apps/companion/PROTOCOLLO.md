@@ -87,4 +87,5 @@ la prova sulla scheda.
 7. Gesto indietro dal bordo: una volta avvisa, due esce; al ritorno la luminosità è quella dell'utente.
 8. Schermo su *mai* per qualche ora: memoria stabile, nessun riavvio.
 9. Griglia 10 × 5 con immagini: memoria sufficiente all'avvio, anche dopo aver usato altre app.
-10. Revisione 3.2 della scheda JC1060P470C, quella di chi ha chiesto l'app.
+10. Uscire dall'app tenendo un tasto premuto: in Companion il tasto deve risultare rilasciato.
+11. Revisione 3.2 della scheda JC1060P470C, quella di chi ha chiesto l'app.

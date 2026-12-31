@@ -79,15 +79,18 @@ class Collegato:
     def manda(self, riga):
         d = (riga + self.a_capo).encode() if isinstance(riga, str) else riga
         with self.lucchetto:
-            pezzi = self.pezzi
-            if not pezzi:
-                return self.frame(d)
-            primo = True
-            while d:
-                k = random.randint(1, pezzi)
-                p, d = d[:k], d[k:]
-                self.frame(p, 1 if primo or not self.frammenta else 0, not self.frammenta or not d)
-                primo = False
+            try:
+                pezzi = self.pezzi
+                if not pezzi:
+                    return self.frame(d)
+                primo = True
+                while d:
+                    k = random.randint(1, pezzi)
+                    p, d = d[:k], d[k:]
+                    self.frame(p, 1 if primo or not self.frammenta else 0, not self.frammenta or not d)
+                    primo = False
+            except OSError:                          # chi se n'e' andato puo' aver lasciato righe ancora da leggere
+                pass
 
     def leggi(self, n):
         while len(self.buf) < n:
