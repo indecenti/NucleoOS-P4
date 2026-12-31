@@ -27,7 +27,7 @@ Quando il collegamento cade i tasti restano visibili ma spenti e i tocchi non pa
 
 ## Aspetto dei tasti
 
-- **Immagini di Companion**: come le hai disegnate.
+- **Con immagini**: come le hai disegnate.
 - **Solo testo**: testo e colore disegnati dalla scheda. Più nitido e molto più leggero su un Wi-Fi debole.
 
 ## Blocco con PIN

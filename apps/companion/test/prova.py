@@ -270,6 +270,8 @@ def solo_testo():
     a.vivo()
     colore_tasto(a, 0, "#c8201e")
     assert f.connessi[0].dev["BITMAPS"] == "0"
+    colore_tasto(a, 31, "#23262b")
+    a.foto("solo_testo_en")
     f.connessi[0].tasto(5, testo="Città è già\\nlunghissima perché sì incredibilissimamente", fondo="#1d4f9e")
     colore_tasto(a, 5, "#1d4f9e")
     a.foto("solo_testo")
