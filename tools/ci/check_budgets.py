@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import zlib
 
 # --- budgets (bytes) -----------------------------------------------------------------------------
@@ -62,6 +63,21 @@ def psram_static(map_file):
     return 0
 
 
+def size_report(map_file):
+    """esp_idf_size's figures. They go through a file: the tool prints its warnings on stdout, before the JSON."""
+    with tempfile.TemporaryDirectory() as tmp:
+        report = os.path.join(tmp, "size.json")
+        r = subprocess.run([sys.executable, "-m", "esp_idf_size", "--format", "json", "-o", report, map_file],
+                           capture_output=True, text=True)
+        said = (r.stdout + r.stderr).strip()
+        if said:
+            print("esp_idf_size: " + said[:4000], file=sys.stderr)
+        if r.returncode:
+            raise SystemExit(f"esp_idf_size failed ({r.returncode}) on {map_file}")
+        with open(report, encoding="utf-8") as f:
+            return json.load(f)
+
+
 def main():
     build = sys.argv[1] if len(sys.argv) > 1 else "build"
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -69,9 +85,7 @@ def main():
     if len(maps) != 1:
         raise SystemExit(f"expected one .map in {build}, found {maps}")
     map_file = os.path.join(build, maps[0])
-    out = subprocess.run([sys.executable, "-m", "esp_idf_size", "--format", "json", map_file],
-                         check=True, capture_output=True, text=True).stdout
-    size = json.loads(out)
+    size = size_report(map_file)
     bin_file = map_file[:-4] + ".bin"
     image = os.path.getsize(bin_file) if os.path.exists(bin_file) else size["total_size"]
     csv = os.path.join(root, "partitions.csv")
