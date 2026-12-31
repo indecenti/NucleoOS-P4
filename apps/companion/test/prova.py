@@ -65,8 +65,11 @@ class App:
 
     def _out(self):
         for r in self.p.stdout:
-            r = r.strip()
-            self.righe.append((time.monotonic(), r))
+            r, t = r.strip(), time.monotonic()
+            if r.startswith("app ") and " @" in r:
+                r, us = r.rsplit(" @", 1)                 # l'ora dell'app (stesso orologio): a PC carico la lettura arriva tardi
+                t = int(us) / 1e6
+            self.righe.append((t, r))
             if r.split(" ")[0] in ("pixel", "trova", "foto", "conta"):
                 self.risposte.put(r)
 
@@ -136,8 +139,11 @@ def vicino(a, b, d=10):
     return all(abs(x - y) <= d for x, y in zip(a, b))
 
 
-def colore_tasto(app, i, c, sec=6):
-    aspetta(lambda: vicino(app.pixel(1 + i, 0, 44), c), sec, f"tasto {i} del colore {c}")
+def colore_tasto(app, i, c, sec=20, dy=44):
+    try:
+        aspetta(lambda: app.chiedi("trova", 1 + i).split()[1] == "1" and vicino(app.pixel(1 + i, 0, dy), c), sec)
+    except AssertionError:
+        raise AssertionError(f"tasto {i}: {app.pixel(1 + i, 0, dy)} invece di {c}; ultime righe {[r for _, r in app.righe if r[:5] != 'pixel' and r[:5] != 'trova'][-8:]}")
 
 
 # ---- scenari -------------------------------------------------------------------------------------
@@ -250,8 +256,8 @@ def griglie():
         a.vivo()
         d = f.connessi[-1].dev
         assert d["KEYS_TOTAL"] == str(c * r) and d["KEYS_PER_ROW"] == str(c), d
-        colore_tasto(a, 0, "#c8201e")
-        colore_tasto(a, c * r - 1, {8: "#23262b", 50: "#000000"}.get(c * r, "#23262b"))
+        colore_tasto(a, 0, "#c8201e", dy=px * 37 // 100)       # sotto le scritte, qualunque sia la misura del tasto
+        colore_tasto(a, c * r - 1, {8: "#23262b", 50: "#000000"}.get(c * r, "#23262b"), dy=px * 37 // 100)
         assert abs(int(d["BITMAPS"]) - px) <= 1, d
         if g in (1, 5):
             a.foto(f"griglia_{c}x{r}")
@@ -353,7 +359,8 @@ def caduta():
     t = a.visto("app apre")
     passi = [round(t[i + 1] - t[i], 1) for i in range(3)]
     for p, v in zip(passi, (1, 2, 4)):
-        assert v * 0.95 <= p <= v * 1.15 + 0.6, passi
+        assert v * 0.95 <= p <= v * 1.15 + 0.3, passi
+    aspetta(lambda: len(a.visto("app pausa")) >= 4)
     a.foto("riprova")
     f = Finto(porta, inglese=True)
     a.tocca(RIPROVA)
@@ -364,7 +371,7 @@ def caduta():
     aspetta(lambda: f.eventi == [(5, True)])
     f.connessi[0].manda(b"KEY-STATE DEVICEID=0A1B2C3D KEY=2 BITMAP=AAAA")
     f.stacca()
-    aspetta(lambda: len(a.visto("app pausa")) >= 4)
+    aspetta(lambda: len(a.visto("app pausa")) >= 5)
     spento = a.pixel(1, 0, 44)
     aspetta(lambda: max(a.pixel(1, 0, 44)) < 110, 3, "tasti spenti")
     a.foto("caduto")
@@ -460,7 +467,7 @@ def tastiera():
     aspetta(lambda: a.chiedi("trova", 1).split()[1] == "1")
     a.tasto(ESC)
     time.sleep(0.5)
-    a.tasto(ESC)
+    a.di("tasto", ESC, 1)                             # si chiude: non rispondera' piu'
     a.p.wait(5)
     a.chiudi()
     # l'indirizzo e l'identita' restano
@@ -579,7 +586,7 @@ def main():
         scelti = [s for s in SCENARI if not a.solo or s.__name__ in a.solo.split(",")]
         male = 0
         t0 = time.monotonic()
-        with cf.ThreadPoolExecutor(4) as ex:
+        with cf.ThreadPoolExecutor(2) as ex:
             fut = {ex.submit(s): s.__name__ for s in scelti}
             for x in cf.as_completed(fut):
                 try:

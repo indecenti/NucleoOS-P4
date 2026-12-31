@@ -34,7 +34,7 @@ int32_t nv_millis(void) { static int64_t z; if (!z) z = us(); return (int32_t)((
 void nv_sleep_ms(int32_t ms) { usleep((useconds_t)ms * 1000); }
 int32_t nv_rand(void) { static int f = -1; int32_t r = 0; if (f < 0) f = open("/dev/urandom", O_RDONLY); if (read(f, &r, 4) != 4) r = 7; return r; }
 int32_t nv_lang(char *b, uint32_t n) { const char *l = getenv("CMP_LINGUA"); return snprintf(b, n, "%s", l ? l : "it"); }
-void nv_log(int32_t l, const char *m) { (void)l; printf("app %s\n", m); fflush(stdout); }
+void nv_log(int32_t l, const char *m) { (void)l; printf("app %s @%lld\n", m, (long long)us()); fflush(stdout); }
 int nv_snprintf(char *o, size_t n, const char *f, ...) { va_list a; va_start(a, f); const int r = vsnprintf(o, n, f, a); va_end(a); return r >= (int)n ? (int)n - 1 : r; }
 int32_t nv_save(const char *n, const void *d, int32_t l) { char p[600]; snprintf(p, sizeof p, "%s/%s", dir, n); FILE *f = fopen(p, "wb"); if (!f) return 0; fwrite(d, 1, (size_t)l, f); fclose(f); return 1; }
 int32_t nv_load(const char *n, void *d, int32_t l) { char p[600]; snprintf(p, sizeof p, "%s/%s", dir, n); FILE *f = fopen(p, "rb"); if (!f) return 0; const int r = (int)fread(d, 1, (size_t)l, f); fclose(f); return r; }
